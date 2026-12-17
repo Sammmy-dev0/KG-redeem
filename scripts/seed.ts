@@ -78,17 +78,22 @@ const DEMO_PRODUCTS = [
 ];
 
 async function main() {
+  await pool.query(`UPDATE site_settings SET site_name = 'Kami Games Keys' WHERE id = 1 AND site_name = 'KeyVault'`);
+  await pool.query(`UPDATE admin_users SET email = 'admin@kamigames.local' WHERE email = 'admin@keyvault.local'`);
+  await pool.query(`UPDATE admin_users SET email = 'support@kamigames.local' WHERE email = 'support@keyvault.local'`);
+  await pool.query(`UPDATE users SET email = 'demo@kamigames.local' WHERE email = 'demo@keyvault.local'`);
+
   // 1. Seed Admins
   const adminPass = await argon2.hash("AdminVault!2026", { type: argon2.argon2id });
   const supportPass = await argon2.hash("SupportVault!2026", { type: argon2.argon2id });
 
   await pool.query(
     `INSERT INTO admin_users (email, password_hash, role) VALUES ($1, $2, 'owner') ON CONFLICT (email) DO NOTHING`,
-    ["admin@keyvault.local", adminPass]
+    ["admin@kamigames.local", adminPass]
   );
   await pool.query(
     `INSERT INTO admin_users (email, password_hash, role) VALUES ($1, $2, 'support') ON CONFLICT (email) DO NOTHING`,
-    ["support@keyvault.local", supportPass]
+    ["support@kamigames.local", supportPass]
   );
 
   // 2. Seed Demo Customer
@@ -99,7 +104,7 @@ async function main() {
     const demoPass = await argon2.hash("DemoCustomer!2026", { type: argon2.argon2id });
     await pool.query(
       `INSERT INTO users (username, email, password_hash, recovery_code_hash) VALUES ($1, $2, $3, $4)`,
-      ["demo_user", "demo@keyvault.local", demoPass, hmac(demoRecovery)]
+      ["demo_user", "demo@kamigames.local", demoPass, hmac(demoRecovery)]
     );
   }
 
@@ -130,7 +135,7 @@ async function main() {
                 notes: "3-device annual seat",
               })
             : serializePayload({
-                email: `${p.slug.split("-")[0]}.${i}.${randomCode(4).toLowerCase()}@delivery.keyvault.local`,
+                email: `${p.slug.split("-")[0]}.${i}.${randomCode(4).toLowerCase()}@delivery.kamigames.local`,
                 password: `KV#${randomCode(10)}!`,
                 notes: `Authorized slot #${i}`,
               });
@@ -163,9 +168,9 @@ async function main() {
   }
 
   console.log("=== Seed Summary ===");
-  console.log("Admin (owner): admin@keyvault.local / AdminVault!2026");
-  console.log("Admin (support): support@keyvault.local / SupportVault!2026");
-  console.log("Demo customer: demo_user (demo@keyvault.local) / DemoCustomer!2026");
+  console.log("Admin (owner): admin@kamigames.local / AdminVault!2026");
+  console.log("Admin (support): support@kamigames.local / SupportVault!2026");
+  console.log("Demo customer: demo_user (demo@kamigames.local) / DemoCustomer!2026");
   if (demoRecovery) {
     console.log("Demo recovery code:", formatRecoveryCode(demoRecovery));
   }

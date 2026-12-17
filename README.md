@@ -1,4 +1,4 @@
-# KeyVault (KG-redeem) — Digital Key Redemption & Automated Delivery Platform
+# Kami Games Keys (KG-redeem) — Digital Key Redemption & Automated Delivery Platform
 
 A full-stack Next.js (App Router) + TypeScript + Tailwind CSS + PostgreSQL platform for authorized digital product key redemption, encrypted credential delivery, customer inventory management, and administrative operations.
 

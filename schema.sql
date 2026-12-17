@@ -192,7 +192,7 @@ CREATE INDEX IF NOT EXISTS audit_logs_created_idx ON audit_logs (created_at DESC
 
 CREATE TABLE IF NOT EXISTS site_settings (
   id int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  site_name text NOT NULL DEFAULT 'KeyVault',
+  site_name text NOT NULL DEFAULT 'Kami Games Keys',
   logo_url text,
   description text NOT NULL DEFAULT 'Authorized digital product key redemption and instant delivery.',
   banner_text text DEFAULT '',

@@ -60,7 +60,7 @@ async function main() {
   // 2. Admin login + product + stock + key generation
   let adminCookie = "";
   const adminLogin = await req("/api/admin/login", {
-    body: { email: "admin@keyvault.local", password: "AdminVault!2026" },
+    body: { email: "admin@kamigames.local", password: "AdminVault!2026" },
   });
   assert.equal(adminLogin.status, 200, "Admin login failed");
   adminCookie = mergeCookies(adminCookie, adminLogin.setCookies);

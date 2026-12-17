@@ -16,7 +16,7 @@ export type SiteSettings = {
 };
 
 export const DEFAULT_SETTINGS: SiteSettings = {
-  site_name: "KeyVault",
+  site_name: "Kami Games Keys",
   logo_url: null,
   description: "Authorized digital product key redemption and instant delivery.",
   banner_text: "",
