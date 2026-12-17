@@ -15,6 +15,7 @@ import {
   Menu,
   X,
   Wrench,
+  ShieldCheck,
 } from "lucide-react";
 import type { SiteSettings } from "@/lib/settings";
 
@@ -117,6 +118,14 @@ export default function Shell({
           </Link>
         );
       })}
+      <Link
+        href="/admin"
+        onClick={onPick}
+        className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm text-[#A5B5A9] transition hover:bg-white/5 hover:text-white"
+      >
+        <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--vault-accent)]" />
+        <span>Admin Panel</span>
+      </Link>
     </nav>
   );
 
@@ -272,6 +281,9 @@ export default function Shell({
             </Link>
             <Link href="/privacy" className="hover:text-white">
               Privacy Policy
+            </Link>
+            <Link href="/admin" className="hover:text-white">
+              Admin Panel
             </Link>
             <a href={`mailto:${settings.support_email}`} className="hover:text-white">
               Support: {settings.support_email}

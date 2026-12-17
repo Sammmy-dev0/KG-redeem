@@ -20,12 +20,12 @@ function getDummyHash() {
 }
 
 export async function adminLogin(
-  email: string,
+  email: string | null | undefined,
   password: string,
   req: Request
 ): Promise<Admin | "locked" | null> {
   const ip = clientIp(req);
-  const key = `admin:${email.trim().toLowerCase()}`;
+  const key = email ? `admin:${email.trim().toLowerCase()}` : `admin:pass:${ip ?? "local"}`;
 
   const {
     rows: [counts],
@@ -38,31 +38,45 @@ export async function adminLogin(
   );
   if (counts.by_id >= 5 || counts.by_ip >= 20) return "locked";
 
-  const {
-    rows: [row],
-  } = await pool.query(
-    `SELECT id, email, password_hash, role, active FROM admin_users WHERE email = $1`,
-    [email.trim()]
-  );
+  const { rows } = email
+    ? await pool.query(
+        `SELECT id, email, password_hash, role, active FROM admin_users WHERE email = $1`,
+        [email.trim()]
+      )
+    : await pool.query(
+        `SELECT id, email, password_hash, role, active
+           FROM admin_users
+          WHERE active = true
+          ORDER BY CASE WHEN role = 'owner' THEN 0 ELSE 1 END, created_at ASC`
+      );
 
-  const ok = await argon2
-    .verify(row?.password_hash ?? (await getDummyHash()), password)
-    .catch(() => false);
+  let matched: { id: string; email: string; role: "owner" | "manager" | "support" } | null = null;
+  if (rows.length === 0) {
+    await argon2.verify(await getDummyHash(), password).catch(() => false);
+  } else {
+    for (const r of rows) {
+      if (!r.active) continue;
+      const ok = await argon2.verify(r.password_hash, password).catch(() => false);
+      if (ok && !matched) {
+        matched = { id: r.id, email: r.email, role: r.role };
+      }
+    }
+  }
 
   await pool.query(`INSERT INTO login_attempts (identifier, ip, success) VALUES ($1, $2, $3)`, [
     key,
     ip,
-    Boolean(row && row.active && ok),
+    Boolean(matched),
   ]);
 
-  if (!row || !row.active || !ok) return null;
+  if (!matched) return null;
 
   const token = randomBytes(32).toString("base64url");
   const ttl = 12 * 3600;
   await pool.query(
     `INSERT INTO admin_sessions (token_hash, admin_id, expires_at, ip, user_agent)
      VALUES ($1, $2, now() + make_interval(secs => $3), $4, $5)`,
-    [sha256(token), row.id, ttl, ip, req.headers.get("user-agent")]
+    [sha256(token), matched.id, ttl, ip, req.headers.get("user-agent")]
   );
 
   const jar = await cookies();
@@ -76,8 +90,8 @@ export async function adminLogin(
     maxAge: ttl,
   });
 
-  await audit(row.id, "admin/login", { email: row.email }, ip, "admin", row.id);
-  return { id: row.id, email: row.email, role: row.role };
+  await audit(matched.id, "admin/login", { email: matched.email }, ip, "admin", matched.id);
+  return matched;
 }
 
 export async function getAdmin(): Promise<Admin | null> {

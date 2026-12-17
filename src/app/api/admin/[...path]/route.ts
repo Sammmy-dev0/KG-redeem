@@ -715,12 +715,12 @@ async function handle(req: Request, { params }: { params: Promise<{ path: string
 
   if (method === "POST" && path === "login") {
     const b = z
-      .object({ email: z.string().email(), password: z.string().min(1).max(128) })
+      .object({ email: z.string().email().optional(), password: z.string().min(1).max(128) })
       .safeParse(await req.json().catch(() => null));
-    if (!b.success) return J({ error: "Invalid request" }, 400);
-    const r = await adminLogin(b.data.email, b.data.password, req);
+    if (!b.success) return J({ error: "Enter the admin password" }, 400);
+    const r = await adminLogin(b.data.email ?? null, b.data.password, req);
     if (r === "locked") return J({ error: "Too many failed attempts. Try again in 15 minutes." }, 429);
-    return r ? J({ ok: true }) : J({ error: "Invalid credentials" }, 401);
+    return r ? J({ ok: true }) : J({ error: "Invalid password" }, 401);
   }
 
   if (method === "POST" && path === "logout") {

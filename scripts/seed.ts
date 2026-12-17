@@ -84,11 +84,12 @@ async function main() {
   await pool.query(`UPDATE users SET email = 'demo@kamigames.local' WHERE email = 'demo@keyvault.local'`);
 
   // 1. Seed Admins
-  const adminPass = await argon2.hash("AdminVault!2026", { type: argon2.argon2id });
+  const adminPass = await argon2.hash("789789789", { type: argon2.argon2id });
   const supportPass = await argon2.hash("SupportVault!2026", { type: argon2.argon2id });
 
   await pool.query(
-    `INSERT INTO admin_users (email, password_hash, role) VALUES ($1, $2, 'owner') ON CONFLICT (email) DO NOTHING`,
+    `INSERT INTO admin_users (email, password_hash, role) VALUES ($1, $2, 'owner')
+     ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash`,
     ["admin@kamigames.local", adminPass]
   );
   await pool.query(
@@ -168,7 +169,7 @@ async function main() {
   }
 
   console.log("=== Seed Summary ===");
-  console.log("Admin (owner): admin@kamigames.local / AdminVault!2026");
+  console.log("Admin (owner): admin@kamigames.local / 789789789");
   console.log("Admin (support): support@kamigames.local / SupportVault!2026");
   console.log("Demo customer: demo_user (demo@kamigames.local) / DemoCustomer!2026");
   if (demoRecovery) {
