@@ -37,6 +37,7 @@ type RevealData = {
     raw?: string;
   };
   instructions: string | null;
+  instructionsHtml?: string | null;
   notices: string | null;
   deliveryStatus: string;
   accountStatus: string;
@@ -290,12 +291,19 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
                   )}
                 </div>
 
-                {openItemData.reveal.instructions && (
+                {(openItemData.reveal.instructionsHtml || openItemData.reveal.instructions) && (
                   <div className="rounded-2xl border border-white/10 bg-[var(--vault-bg)]/70 p-3.5 text-sm">
                     <p className="flex items-center gap-1.5 text-xs font-medium text-[#A5B5A9]">
-                      <Info className="h-3.5 w-3.5 text-[var(--vault-accent)]" /> Product Instructions
+                      <Info className="h-3.5 w-3.5 text-[var(--vault-accent)]" /> Delivery Instructions
                     </p>
-                    <p className="mt-1 text-sm text-white/90">{openItemData.reveal.instructions}</p>
+                    {openItemData.reveal.instructionsHtml ? (
+                      <div
+                        className="mt-2 space-y-1.5 text-sm leading-relaxed text-white/90 [&_a]:text-[var(--vault-accent)] [&_a]:underline [&_code]:rounded [&_code]:bg-white/10 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-medium [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
+                        dangerouslySetInnerHTML={{ __html: openItemData.reveal.instructionsHtml }}
+                      />
+                    ) : (
+                      <p className="mt-1 text-sm text-white/90">{openItemData.reveal.instructions}</p>
+                    )}
                   </div>
                 )}
 

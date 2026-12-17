@@ -121,3 +121,53 @@ describe("visual editor tree operations & validation", async () => {
     expect(findNode(tree, btn.id)).toBeNull();
   });
 });
+
+describe("delivery instructions & stock import helpers", async () => {
+  const { sanitizeRichHtml, interpolatePlaceholders } = await import("@/lib/delivery");
+  const { parseStockLines } = await import("@/lib/stockParse");
+
+  it("sanitizes unsafe tags/scripts while preserving rich text formatting", () => {
+    const clean = sanitizeRichHtml(
+      `<p>Step 1: <strong>Sign in</strong> <a href="https://example.com" onclick="evil()">here</a></p><script>alert(1)</script>`
+    );
+    expect(clean).toContain("<strong>Sign in</strong>");
+    expect(clean).toContain('href="https://example.com"');
+    expect(clean).not.toContain("<script>");
+    expect(clean).not.toContain("onclick");
+  });
+
+  it("interpolates customer placeholders and escapes HTML values", () => {
+    const out = interpolatePlaceholders(
+      `<p>Hi {{customer_username}}, your {{product_name}} ({{order_id}}) key is <code>{{credentials_key}}</code>.</p>`,
+      {
+        productName: "Pro <Pass>",
+        customerUsername: "sam_01",
+        customerEmail: "sam@example.com",
+        orderId: "ORD-1234",
+        redeemedDate: "Dec 17, 2026",
+        credentialsKey: "ABCD-1234",
+      }
+    );
+    expect(out).toContain("Hi sam_01");
+    expect(out).toContain("Pro &lt;Pass&gt;");
+    expect(out).toContain("<code>ABCD-1234</code>");
+  });
+
+  it("parses one-key-per-line, email:password, and CSV stock with duplicate detection", () => {
+    const parsed = parseStockLines(
+      [
+        "payload,instructions,expires_at",
+        "GAME-KEY-1111-2222",
+        "GAME-KEY-1111-2222",
+        "slot1@mail.com:Secret99,Change pin,2027-05-01,Private note",
+        "SLOT1@MAIL.COM:Secret99",
+      ].join("\n")
+    );
+    expect(parsed.uniqueRows).toHaveLength(2);
+    expect(parsed.inBatchDuplicates).toBe(2);
+    expect(parsed.invalidLines).toHaveLength(0);
+    expect(parsed.uniqueRows[1].instructions).toBe("Change pin");
+    expect(parsed.uniqueRows[1].expiresAt).toBe("2027-05-01");
+    expect(parsed.uniqueRows[1].notices).toBe("Private note");
+  });
+});

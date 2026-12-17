@@ -18,6 +18,8 @@ import {
   Paintbrush,
 } from "lucide-react";
 import VisualEditor from "./VisualEditor";
+import DeliveryInstructionsEditor from "./DeliveryInstructionsEditor";
+import ManageStockPanel from "./ManageStockPanel";
 
 async function api(path: string, body?: unknown) {
   const r = await fetch(
@@ -171,12 +173,16 @@ const blankProduct = {
   transferable: false,
   transfer_rules: "",
   daily_replacement_limit: 7,
+  delivery_instructions: "",
+  delivery_order: "fifo",
+  low_stock_threshold: 5,
 };
 
 function Products() {
   const { data, err, load } = useApi("products");
   const [f, setF] = useState<any>(blankProduct);
   const [editId, setEditId] = useState("");
+  const [manageProductId, setManageProductId] = useState<string | null>(null);
   const { run, el } = useFlash();
   const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }));
 
@@ -185,6 +191,7 @@ function Products() {
     return {
       ...rest,
       price_cents: price === "" ? null : Math.round(Number(price) * 100),
+      low_stock_threshold: Number(rest.low_stock_threshold ?? 5),
     };
   };
 
@@ -212,14 +219,19 @@ function Products() {
       category: p.category ?? "",
       logo_url: p.logo_url ?? "",
       transfer_rules: p.transfer_rules ?? "",
+      delivery_instructions: p.delivery_instructions ?? "",
+      delivery_order: p.delivery_order ?? "fifo",
+      low_stock_threshold: p.low_stock_threshold ?? 5,
       price: p.price_cents == null ? "" : p.price_cents / 100,
     });
   };
 
+  const editingProduct = (data?.products ?? []).find((p: any) => p.id === editId) ?? null;
+
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold text-white">Product Management</h1>
-      <div className={`${card} space-y-3`}>
+      <div className={`${card} space-y-4`}>
         <h2 className="font-semibold">{editId ? "Edit product" : "Add product"}</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           <input className={inp} placeholder="Product title" value={f.name} onChange={(e) => set("name", e.target.value)} />
@@ -282,6 +294,63 @@ function Products() {
             onChange={(e) => set("transfer_rules", e.target.value)}
           />
         </div>
+
+        {/* Stock Card & Delivery Order Section */}
+        <div className="space-y-3 rounded-[14px] border border-[#ecedec] bg-[#fafafa] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-[#151717]">Stock &amp; Delivery Settings</p>
+              <p className="text-xs text-[#6b7280]">
+                {editingProduct
+                  ? `${editingProduct.stock_available} items in stock · ${editingProduct.stock_assigned} sold`
+                  : "Configure how inventory is picked and when low-stock alerts fire"}
+              </p>
+            </div>
+            {editingProduct && (
+              <button
+                type="button"
+                onClick={() => setManageProductId(editingProduct.id)}
+                className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#2d79f3]/30 bg-[#2d79f3]/10 px-3.5 py-2 text-xs font-semibold text-[#2d79f3] transition hover:bg-[#2d79f3]/15"
+              >
+                <Boxes className="h-3.5 w-3.5" /> Manage Stock
+              </button>
+            )}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-xs font-medium text-[#6b7280]">
+              Delivery order
+              <select
+                value={f.delivery_order}
+                onChange={(e) => set("delivery_order", e.target.value)}
+                className={inp}
+              >
+                <option value="fifo">FIFO (Oldest stock first)</option>
+                <option value="lifo">LIFO (Newest stock first)</option>
+                <option value="random">Random selection</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-medium text-[#6b7280]">
+              Low-stock alert threshold
+              <input
+                type="number"
+                min="0"
+                max="500"
+                value={f.low_stock_threshold}
+                onChange={(e) => set("low_stock_threshold", Number(e.target.value))}
+                className={inp}
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* Rich-Text Product Delivery Instructions */}
+        <DeliveryInstructionsEditor
+          value={f.delivery_instructions}
+          onChange={(html) => set("delivery_instructions", html)}
+          productName={f.name}
+          resetKey={editId || "new"}
+        />
+
         <div className="flex flex-wrap items-center gap-4 text-sm">
           {(["visible", "available", "transferable"] as const).map((k) => (
             <label key={k} className="flex items-center gap-2 capitalize">
@@ -315,391 +384,81 @@ function Products() {
       {err && <p className="text-red-600">{err}</p>}
 
       <div className="space-y-3">
-        {(data?.products ?? []).map((p: any) => (
-          <div key={p.id} className={`${card} flex flex-wrap items-center gap-3`}>
-            {p.logo_url ? (
-              <img src={p.logo_url} alt="" className="h-10 w-10 rounded-xl object-cover" />
-            ) : (
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2d79f3]/10 font-bold text-[#2d79f3]">
-                {p.name[0]}
+        {(data?.products ?? []).map((p: any) => {
+          const threshold = p.low_stock_threshold ?? 5;
+          const isLow = p.stock_available <= threshold;
+          return (
+            <div key={p.id} className={`${card} flex flex-wrap items-center gap-3`}>
+              {p.logo_url ? (
+                <img src={p.logo_url} alt="" className="h-10 w-10 rounded-xl object-cover" />
+              ) : (
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2d79f3]/10 font-bold text-[#2d79f3]">
+                  {p.name[0]}
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">
+                  {p.name} <span className="text-xs text-[#6b7280]">{p.category}</span>
+                </p>
+                <p className={`text-xs ${p.stock_available === 0 ? "text-red-600 font-medium" : isLow ? "text-amber-600 font-medium" : "text-[#6b7280]"}`}>
+                  {p.stock_available} in stock · {p.stock_assigned} sold · {p.stock_total} total
+                  {p.stock_available === 0 ? " (out of stock)" : isLow ? " (low stock)" : ""} · {(p.delivery_order ?? "fifo").toUpperCase()}
+                </p>
               </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold">
-                {p.name} <span className="text-xs text-[#6b7280]">{p.category}</span>
-              </p>
-              <p className={`text-xs ${p.stock_available < 5 ? "text-amber-600" : "text-[#6b7280]"}`}>
-                {p.stock_available} available · {p.stock_assigned} assigned · {p.stock_total} total
-                {p.stock_available < 5 && " (low stock)"}
-              </p>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#2d79f3]/30 bg-[#2d79f3]/10 px-3 py-2 text-xs font-semibold text-[#2d79f3] transition hover:bg-[#2d79f3]/15"
+                onClick={() => setManageProductId(p.id)}
+              >
+                <Boxes className="h-3.5 w-3.5" /> Manage Stock
+              </button>
+              <button className={ghost} onClick={() => patch(p.id, { visible: !p.visible })}>
+                {p.visible ? "Visible" : "Hidden"}
+              </button>
+              <button className={ghost} onClick={() => patch(p.id, { available: !p.available })}>
+                {p.available ? "Available" : "Unavailable"}
+              </button>
+              <button className={ghost} onClick={() => edit(p)}>
+                Edit
+              </button>
+              <button
+                className={`${ghost} text-red-600`}
+                onClick={() =>
+                  confirm(`Delete ${p.name}?`) &&
+                  run(async () => {
+                    await api("products/delete", { id: p.id });
+                    load();
+                    return "Product deleted";
+                  })
+                }
+              >
+                Delete
+              </button>
             </div>
-            <button className={ghost} onClick={() => patch(p.id, { visible: !p.visible })}>
-              {p.visible ? "Visible" : "Hidden"}
-            </button>
-            <button className={ghost} onClick={() => patch(p.id, { available: !p.available })}>
-              {p.available ? "Available" : "Unavailable"}
-            </button>
-            <button className={ghost} onClick={() => edit(p)}>
-              Edit
-            </button>
-            <button
-              className={`${ghost} text-red-600`}
-              onClick={() =>
-                confirm(`Delete ${p.name}?`) &&
-                run(async () => {
-                  await api("products/delete", { id: p.id });
-                  load();
-                  return "Product deleted";
-                })
-              }
-            >
-              Delete
-            </button>
-          </div>
-        ))}
+          );
+        })}
       </div>
+
+      {manageProductId && (
+        <ManageStockPanel
+          modal
+          products={data?.products ?? []}
+          initialProductId={manageProductId}
+          onClose={() => setManageProductId(null)}
+          onStockChanged={load}
+        />
+      )}
     </div>
   );
 }
 
 function Stock() {
-  const prods = useApi("products").data?.products ?? [];
-  const [f, setF] = useState({ product: "", status: "", q: "" });
-  const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
-  const { data, err, load } = useApi(`stock?${qs}`);
-  const [sel, setSel] = useState<string[]>([]);
-  const [add, setAdd] = useState({
-    productId: "",
-    mode: "account" as "account" | "license",
-    email: "",
-    password: "",
-    accessKey: "",
-    instructions: "",
-    notices: "",
-    expiresAt: "",
-  });
-  const [csv, setCsv] = useState("");
-  const [editItem, setEditItem] = useState<any | null>(null);
-  const { run, el } = useFlash();
-  const pid = add.productId || prods[0]?.id || "";
-
-  const bulk = (path: string, extra: object, label: string) =>
-    run(async () => {
-      const d = await api(path, { ids: sel, ...extra });
-      setSel([]);
-      load();
-      return `${label}: ${d.count} item(s)`;
-    });
-
+  const { data, load } = useApi("products");
+  const prods = data?.products ?? [];
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold text-white">Stock &amp; Inventory Management</h1>
-
-      {/* Product-wise Stock Summary */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {prods.map((p: any) => (
-          <div key={p.id} className={card}>
-            <p className="truncate font-medium">{p.name}</p>
-            <p className="mt-1 text-xs text-[#6b7280]">
-              <span className={p.stock_available < 5 ? "text-amber-600" : "text-[#2d79f3]"}>
-                {p.stock_available} available
-              </span>{" "}
-              · {p.stock_assigned} assigned · {p.stock_total} total
-            </p>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className={`${card} space-y-3`}>
-          <div className="flex items-center justify-between">
-            <h2 className="font-semibold">Add Stock Item</h2>
-            <div className="flex gap-1 text-xs">
-              <button
-                type="button"
-                onClick={() => setAdd({ ...add, mode: "account" })}
-                className={add.mode === "account" ? btn : ghost}
-              >
-                Account
-              </button>
-              <button
-                type="button"
-                onClick={() => setAdd({ ...add, mode: "license" })}
-                className={add.mode === "license" ? btn : ghost}
-              >
-                License Key
-              </button>
-            </div>
-          </div>
-          <ProductSelect prods={prods} value={pid} onChange={(v) => setAdd({ ...add, productId: v })} />
-          {add.mode === "account" ? (
-            <div className="grid gap-2 sm:grid-cols-2">
-              <input
-                className={inp}
-                placeholder="Account email / username"
-                value={add.email}
-                onChange={(e) => setAdd({ ...add, email: e.target.value })}
-              />
-              <input
-                className={inp}
-                placeholder="Account password"
-                value={add.password}
-                onChange={(e) => setAdd({ ...add, password: e.target.value })}
-              />
-            </div>
-          ) : (
-            <input
-              className={`${inp} w-full`}
-              placeholder="License key or access details"
-              value={add.accessKey}
-              onChange={(e) => setAdd({ ...add, accessKey: e.target.value })}
-            />
-          )}
-          <input
-            className={`${inp} w-full`}
-            placeholder="Delivery instructions (optional)"
-            value={add.instructions}
-            onChange={(e) => setAdd({ ...add, instructions: e.target.value })}
-          />
-          <input
-            className={`${inp} w-full`}
-            placeholder="Important notices (optional)"
-            value={add.notices}
-            onChange={(e) => setAdd({ ...add, notices: e.target.value })}
-          />
-          <label className="block text-sm text-[#6b7280]">
-            Expires{" "}
-            <input
-              type="date"
-              className={`${inp} ml-2`}
-              value={add.expiresAt}
-              onChange={(e) => setAdd({ ...add, expiresAt: e.target.value })}
-            />
-          </label>
-          <button
-            className={btn}
-            disabled={!pid || (add.mode === "account" ? !add.email || !add.password : !add.accessKey)}
-            onClick={() =>
-              run(async () => {
-                await api("stock/add", {
-                  productId: pid,
-                  email: add.mode === "account" ? add.email : undefined,
-                  password: add.mode === "account" ? add.password : undefined,
-                  accessKey: add.mode === "license" ? add.accessKey : undefined,
-                  instructions: add.instructions,
-                  notices: add.notices,
-                  expiresAt: add.expiresAt,
-                });
-                setAdd({ ...add, email: "", password: "", accessKey: "" });
-                load();
-                return "Encrypted stock added";
-              })
-            }
-          >
-            Add Stock
-          </button>
-        </div>
-
-        <div className={`${card} space-y-3`}>
-          <h2 className="font-semibold">Bulk Upload (CSV)</h2>
-          <p className="text-xs text-[#6b7280]">
-            One item per line: <code>email:password, instructions, YYYY-MM-DD</code> or{" "}
-            <code>license-key, instructions, YYYY-MM-DD</code>. Uses the product selected on the left.
-          </p>
-          <input
-            type="file"
-            accept=".csv,.txt"
-            className="text-xs"
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              if (file) setCsv(await file.text());
-            }}
-          />
-          <textarea
-            className={`${inp} h-28 w-full font-mono text-xs`}
-            value={csv}
-            onChange={(e) => setCsv(e.target.value)}
-            placeholder="user1@example.com:Pass123!,Sign in on web,2027-01-01"
-          />
-          <button
-            className={btn}
-            disabled={!pid || !csv.trim()}
-            onClick={() =>
-              run(async () => {
-                const d = await api("stock/bulk", { productId: pid, csv });
-                setCsv("");
-                load();
-                return `Imported ${d.added} stock item(s)`;
-              })
-            }
-          >
-            Import CSV
-          </button>
-        </div>
-      </div>
-
-      {el}
-
-      {editItem && (
-        <div className={`${card} space-y-3 border-[#2d79f3]/40`}>
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold">Edit Stock {editItem.id.slice(0, 8)}</h3>
-            <button className={ghost} onClick={() => setEditItem(null)}>
-              Close
-            </button>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <input
-              className={inp}
-              placeholder="New credentials / payload (leave blank to keep)"
-              value={editItem.payload ?? ""}
-              onChange={(e) => setEditItem({ ...editItem, payload: e.target.value })}
-            />
-            <input
-              type="date"
-              className={inp}
-              value={editItem.expiresAt ?? ""}
-              onChange={(e) => setEditItem({ ...editItem, expiresAt: e.target.value })}
-            />
-            <input
-              className={inp}
-              placeholder="Instructions"
-              value={editItem.instructions ?? ""}
-              onChange={(e) => setEditItem({ ...editItem, instructions: e.target.value })}
-            />
-            <input
-              className={inp}
-              placeholder="Notices"
-              value={editItem.notices ?? ""}
-              onChange={(e) => setEditItem({ ...editItem, notices: e.target.value })}
-            />
-          </div>
-          <button
-            className={btn}
-            onClick={() =>
-              run(async () => {
-                await api("stock/edit", editItem);
-                setEditItem(null);
-                load();
-                return "Stock updated";
-              })
-            }
-          >
-            Save Stock Changes
-          </button>
-        </div>
-      )}
-
-      <div className={`${card} space-y-3`}>
-        <div className="flex flex-wrap gap-2">
-          <ProductSelect all prods={prods} value={f.product} onChange={(v) => setF({ ...f, product: v })} />
-          <select
-            className={inp}
-            value={f.status}
-            onChange={(e) => setF({ ...f, status: e.target.value })}
-            aria-label="Status"
-          >
-            <option value="">All statuses</option>
-            {["available", "assigned", "disabled", "expired"].map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
-          <input
-            className={inp}
-            placeholder="Search by inventory ID"
-            value={f.q}
-            onChange={(e) => setF({ ...f, q: e.target.value })}
-          />
-          <span className="ml-auto flex flex-wrap gap-2">
-            <button className={ghost} disabled={!sel.length} onClick={() => bulk("stock/status", { status: "available" }, "Made available")}>
-              Make available
-            </button>
-            <button className={ghost} disabled={!sel.length} onClick={() => bulk("stock/status", { status: "disabled" }, "Disabled")}>
-              Disable
-            </button>
-            <button className={ghost} disabled={!sel.length} onClick={() => bulk("stock/status", { status: "expired" }, "Marked expired")}>
-              Mark expired
-            </button>
-            <button
-              className={`${ghost} text-red-600`}
-              disabled={!sel.length}
-              onClick={() => confirm(`Delete ${sel.length} unused stock item(s)?`) && bulk("stock/delete", {}, "Deleted")}
-            >
-              Bulk Delete
-            </button>
-          </span>
-        </div>
-
-        {err && <p className="text-red-600">{err}</p>}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase text-[#6b7280]">
-              <tr>
-                <th className="w-8 p-2" />
-                <th className="p-2">ID</th>
-                <th className="p-2">Product</th>
-                <th className="p-2">Status</th>
-                <th className="p-2">Assigned To</th>
-                <th className="p-2">Expires</th>
-                <th className="p-2">Added</th>
-                <th className="p-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {(data?.rows ?? []).map((r: any) => (
-                <tr key={r.id} className="border-t border-[#ecedec]">
-                  <td className="p-2">
-                    <input
-                      type="checkbox"
-                      className="accent-[#2d79f3]"
-                      checked={sel.includes(r.id)}
-                      onChange={() => setSel(toggleIn(sel, r.id))}
-                    />
-                  </td>
-                  <td className="p-2 font-mono text-xs">{r.id.slice(0, 8)}</td>
-                  <td className="p-2">{r.product}</td>
-                  <td className="p-2 capitalize">{r.status}</td>
-                  <td className="p-2">{r.assigned_to ?? "—"}</td>
-                  <td className="p-2">{day(r.expires_at)}</td>
-                  <td className="p-2">{day(r.created_at)}</td>
-                  <td className="space-x-2 p-2 text-right">
-                    <button
-                      className="text-xs text-[#2d79f3] hover:underline"
-                      onClick={() =>
-                        setEditItem({
-                          id: r.id,
-                          payload: "",
-                          instructions: r.instructions ?? "",
-                          notices: r.notices ?? "",
-                          expiresAt: r.expires_at ? String(r.expires_at).slice(0, 10) : "",
-                        })
-                      }
-                    >
-                      Edit
-                    </button>
-                    {r.status !== "assigned" && (
-                      <button
-                        className="text-xs text-red-600 hover:underline"
-                        onClick={() =>
-                          confirm("Remove this unused stock item?") &&
-                          run(async () => {
-                            await api("stock/delete", { ids: [r.id] });
-                            load();
-                            return "Stock removed";
-                          })
-                        }
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {data && !data.rows.length && <p className="text-sm text-[#6b7280]">No stock matches these filters.</p>}
-      </div>
+      <ManageStockPanel products={prods} onStockChanged={load} />
     </div>
   );
 }

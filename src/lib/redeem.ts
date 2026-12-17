@@ -1,6 +1,6 @@
 import { pool } from "./db";
 import { normalizeCode } from "./crypto";
-import { lowStockCheck } from "./notify";
+import { logStockHistory, lowStockCheck, stockOrderClause } from "./notify";
 
 export type RedeemError = "invalid" | "already_redeemed" | "expired" | "disabled" | "out_of_stock";
 export type RedeemResult =
@@ -26,7 +26,7 @@ export async function redeemKey(userId: string, raw: string): Promise<RedeemResu
     const {
       rows: [k],
     } = await db.query(
-      `SELECT k.id, k.product_id, k.status, k.expires_at, k.max_redemptions, k.redeemed_count, p.name, p.available
+      `SELECT k.id, k.product_id, k.status, k.expires_at, k.max_redemptions, k.redeemed_count, p.name, p.available, p.delivery_order
          FROM redeem_keys k
          JOIN products p ON p.id = k.product_id
         WHERE k.code = $1
@@ -46,6 +46,7 @@ export async function redeemKey(userId: string, raw: string): Promise<RedeemResu
     if (mine.rowCount || k.redeemed_count >= k.max_redemptions) return fail("already_redeemed");
     if (!k.available) return fail("out_of_stock");
 
+    const orderBy = stockOrderClause(k.delivery_order);
     const {
       rows: [item],
     } = await db.query(
@@ -53,7 +54,7 @@ export async function redeemKey(userId: string, raw: string): Promise<RedeemResu
         WHERE product_id = $1
           AND status = 'available'
           AND (expires_at IS NULL OR expires_at > now())
-        ORDER BY created_at
+        ORDER BY ${orderBy}
         LIMIT 1
           FOR UPDATE SKIP LOCKED`,
       [k.product_id]
@@ -76,6 +77,13 @@ export async function redeemKey(userId: string, raw: string): Promise<RedeemResu
       order.id,
     ]);
     await db.query(`UPDATE redeem_keys SET redeemed_count = redeemed_count + 1 WHERE id = $1`, [k.id]);
+    await logStockHistory(db, {
+      productId: k.product_id,
+      inventoryId: item.id,
+      action: "assigned",
+      delta: -1,
+      details: `Delivered for order ${order.id.slice(0, 8).toUpperCase()}`,
+    });
     await db.query(
       `INSERT INTO notifications (audience, user_id, title, body) VALUES ('customer', $1, 'Product delivered', $2)`,
       [userId, `${k.name} has been added to My Inventory.`]

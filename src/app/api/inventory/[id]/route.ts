@@ -3,6 +3,7 @@ import { z } from "zod";
 import { pool } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { decrypt, parsePayload } from "@/lib/crypto";
+import { interpolatePlaceholders } from "@/lib/delivery";
 import { DAILY_LIMIT, replacementsLeft } from "@/lib/replace";
 
 /** Decrypts a single delivered inventory item strictly for the owning customer. */
@@ -16,10 +17,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const {
     rows: [row],
   } = await pool.query(
-    `SELECT o.id, o.delivery_status, o.created_at, p.name, p.transferable, p.transfer_rules,
+    `SELECT o.id, o.delivery_status, o.created_at, p.name, p.delivery_instructions, p.transferable, p.transfer_rules,
+            u.username, u.email,
             i.payload_enc, i.instructions, i.notices, i.status AS account_status, i.assigned_at, i.expires_at
        FROM orders o
        JOIN products p ON p.id = o.product_id
+       JOIN users u ON u.id = o.user_id
        JOIN inventory i ON i.id = o.inventory_id
       WHERE o.id = $1 AND o.user_id = $2`,
     [id.data, user.id]
@@ -30,11 +33,31 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const credentials = parsePayload(decrypted);
   const remaining = await replacementsLeft(user.id);
 
+  const ctx = {
+    productName: row.name,
+    customerUsername: row.username,
+    customerEmail: row.email,
+    orderId: `ORD-${row.id.slice(0, 8).toUpperCase()}`,
+    redeemedDate: new Date(row.created_at).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }),
+    credentialsEmail: credentials.email || credentials.username || "",
+    credentialsKey: credentials.accessKey || credentials.raw || "",
+  };
+  const productInstrHtml = row.delivery_instructions ? interpolatePlaceholders(row.delivery_instructions, ctx) : "";
+  const itemInstrHtml = row.instructions ? interpolatePlaceholders(row.instructions, ctx) : "";
+  const instructionsHtml =
+    [productInstrHtml, itemInstrHtml].filter(Boolean).join('<div class="my-2 border-t border-white/10 pt-2"></div>') ||
+    null;
+
   return NextResponse.json(
     {
       payload: decrypted,
       credentials,
       instructions: row.instructions,
+      instructionsHtml,
       notices: row.notices,
       deliveryStatus: row.delivery_status,
       accountStatus: row.account_status,

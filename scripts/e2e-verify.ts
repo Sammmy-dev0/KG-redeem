@@ -81,25 +81,38 @@ async function main() {
       daily_replacement_limit: 7,
       transferable: true,
       transfer_rules: "Allowed between active accounts",
+      delivery_instructions:
+        "<p>Hello <b>{{customer_username}}</b>, account: <code>{{credentials_email}}</code></p><script>alert(1)</script>",
+      delivery_order: "lifo",
+      low_stock_threshold: 2,
     },
   });
   assert.equal(prodRes.status, 201);
   const productId = prodRes.json.id as string;
 
-  // Bulk upload 3 stock items
+  const bulkCsv = [
+    `e2e1_${suffix}@delivery.local:PassOne!99,Sign in on web,2027-12-31`,
+    `e2e2_${suffix}@delivery.local:PassTwo!99,Sign in on web,2027-12-31`,
+    `e2e3_${suffix}@delivery.local:PassThree!99,Sign in on web,2027-12-31`,
+    `E2E3_${suffix}@delivery.local:PassThree!99,Sign in on web,2027-12-31`,
+  ].join("\n");
+
+  const dupPreview = await req("/api/admin/stock/check-duplicates", {
+    cookie: adminCookie,
+    body: { productId, raw: bulkCsv },
+  });
+  assert.equal(dupPreview.status, 200);
+  assert.equal(dupPreview.json.inBatchDuplicates, 1);
+  assert.equal(dupPreview.json.netNewCount, 3);
+
+  // Bulk upload 3 unique stock items (1 duplicate skipped)
   const bulkRes = await req("/api/admin/stock/bulk", {
     cookie: adminCookie,
-    body: {
-      productId,
-      csv: [
-        `e2e1_${suffix}@delivery.local:PassOne!99,Sign in on web,2027-12-31`,
-        `e2e2_${suffix}@delivery.local:PassTwo!99,Sign in on web,2027-12-31`,
-        `e2e3_${suffix}@delivery.local:PassThree!99,Sign in on web,2027-12-31`,
-      ].join("\n"),
-    },
+    body: { productId, csv: bulkCsv },
   });
-  assert.equal(bulkRes.status, 201);
+  assert.equal(bulkRes.status, 201, `stock/bulk failed: ${JSON.stringify(bulkRes.json)}`);
   assert.equal(bulkRes.json.added, 3);
+  assert.equal(bulkRes.json.inBatchDuplicates, 1);
 
   // Generate 1 key with custom prefix
   const keyRes = await req("/api/admin/keys/generate", {
@@ -174,6 +187,8 @@ async function main() {
   const invDetail = await req(`/api/inventory/${orderId}`, { cookie: cookieA });
   assert.equal(invDetail.status, 200);
   assert.ok(invDetail.json.credentials.email.includes(`@${"delivery.local"}`));
+  assert.ok(invDetail.json.instructionsHtml?.includes(userA));
+  assert.ok(!invDetail.json.instructionsHtml?.includes("<script>"));
 
   // 6. Get Different Account replacement
   const repRes = await req(`/api/inventory/${orderId}/replace`, {
@@ -284,6 +299,26 @@ async function main() {
     body: { pageKey: customKey },
   });
   assert.equal(edDel.status, 200);
+
+  // 11. Stock replace, history, and export
+  const replaceRes = await req("/api/admin/stock/replace", {
+    cookie: adminCookie,
+    body: {
+      productId,
+      raw: `e2e4_${suffix}@delivery.local:PassFour!99\ne2e5_${suffix}@delivery.local:PassFive!99`,
+      mode: "disable_old",
+    },
+  });
+  assert.equal(replaceRes.status, 200);
+  assert.equal(replaceRes.json.added, 2);
+
+  const histRes = await req(`/api/admin/stock/history?product=${productId}`, { cookie: adminCookie });
+  assert.equal(histRes.status, 200);
+  assert.ok(histRes.json.rows.length >= 2);
+
+  const exportRes = await req(`/api/admin/stock/export?product=${productId}`, { cookie: adminCookie });
+  assert.equal(exportRes.status, 200);
+  assert.ok(exportRes.text.includes("ID,Product,Status"));
 
   // Cleanup temporary E2E records
   await pool.query(`DELETE FROM entitlement_transfers WHERE order_id = $1`, [orderId]);

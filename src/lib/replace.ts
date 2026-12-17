@@ -1,5 +1,5 @@
 import { pool } from "./db";
-import { lowStockCheck } from "./notify";
+import { logStockHistory, lowStockCheck, stockOrderClause } from "./notify";
 
 export const DAILY_LIMIT = 7;
 export type ReplaceError = "not_found" | "limit" | "product_limit" | "cooldown" | "out_of_stock";
@@ -33,7 +33,7 @@ export async function replaceAccount(userId: string, orderId: string, reason: st
     const {
       rows: [o],
     } = await db.query(
-      `SELECT o.id, o.product_id, o.inventory_id, p.name, p.daily_replacement_limit
+      `SELECT o.id, o.product_id, o.inventory_id, p.name, p.daily_replacement_limit, p.delivery_order
          FROM orders o
          JOIN products p ON p.id = o.product_id
         WHERE o.id = $1 AND o.user_id = $2 AND o.inventory_id IS NOT NULL
@@ -59,12 +59,13 @@ export async function replaceAccount(userId: string, orderId: string, reason: st
       return fail("cooldown");
     }
 
+    const orderBy = stockOrderClause(o.delivery_order);
     const {
       rows: [nextItem],
     } = await db.query(
       `SELECT id FROM inventory
         WHERE product_id = $1 AND status = 'available' AND (expires_at IS NULL OR expires_at > now())
-        ORDER BY created_at
+        ORDER BY ${orderBy}
         LIMIT 1
           FOR UPDATE SKIP LOCKED`,
       [o.product_id]
@@ -82,6 +83,13 @@ export async function replaceAccount(userId: string, orderId: string, reason: st
        VALUES ($1, $2, $3, $4, $5)`,
       [orderId, userId, o.inventory_id, nextItem.id, reason]
     );
+    await logStockHistory(db, {
+      productId: o.product_id,
+      inventoryId: nextItem.id,
+      action: "replaced_customer",
+      delta: -1,
+      details: `Customer replacement for order ${orderId.slice(0, 8).toUpperCase()}`,
+    });
     await db.query(
       `INSERT INTO notifications (audience, user_id, title, body) VALUES ('customer', $1, 'Account replaced', $2)`,
       [userId, `Your ${o.name} account was replaced with a new one.`]

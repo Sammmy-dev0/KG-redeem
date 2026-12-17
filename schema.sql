@@ -72,13 +72,20 @@ CREATE TABLE IF NOT EXISTS products (
   daily_replacement_limit int NOT NULL DEFAULT 7,
   transferable boolean NOT NULL DEFAULT false,
   transfer_rules text,
+  delivery_instructions text,
+  delivery_order text NOT NULL DEFAULT 'fifo' CHECK (delivery_order IN ('fifo','lifo','random')),
+  low_stock_threshold int NOT NULL DEFAULT 5,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE products ADD COLUMN IF NOT EXISTS delivery_instructions text;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS delivery_order text NOT NULL DEFAULT 'fifo';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS low_stock_threshold int NOT NULL DEFAULT 5;
 
 CREATE TABLE IF NOT EXISTS inventory (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   product_id uuid NOT NULL REFERENCES products ON DELETE CASCADE,
   payload_enc bytea NOT NULL,
+  payload_hash bytea,
   instructions text,
   notices text,
   status text NOT NULL DEFAULT 'available' CHECK (status IN ('available','assigned','disabled','expired')),
@@ -87,7 +94,24 @@ CREATE TABLE IF NOT EXISTS inventory (
   expires_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE inventory ADD COLUMN IF NOT EXISTS payload_hash bytea;
 CREATE INDEX IF NOT EXISTS inventory_product_status_idx ON inventory (product_id, status);
+CREATE INDEX IF NOT EXISTS inventory_product_hash_idx ON inventory (product_id, payload_hash);
+
+CREATE TABLE IF NOT EXISTS stock_history (
+  id bigserial PRIMARY KEY,
+  product_id uuid REFERENCES products ON DELETE CASCADE,
+  inventory_id uuid REFERENCES inventory ON DELETE SET NULL,
+  admin_id uuid REFERENCES admin_users,
+  action text NOT NULL,
+  item_count int NOT NULL DEFAULT 0,
+  delta int NOT NULL DEFAULT 0,
+  details text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE stock_history ADD COLUMN IF NOT EXISTS inventory_id uuid REFERENCES inventory ON DELETE SET NULL;
+ALTER TABLE stock_history ADD COLUMN IF NOT EXISTS delta int NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS stock_history_product_idx ON stock_history (product_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS redeem_keys (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

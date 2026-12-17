@@ -3,7 +3,10 @@ import { z } from "zod";
 import { pool } from "@/lib/db";
 import { sameOrigin, clientIp } from "@/lib/auth";
 import { getAdmin, adminLogin, adminLogout, audit, type Admin } from "@/lib/admin";
-import { encrypt, formatKeyCode, randomFrom, SAFE_ALPHABET, serializePayload } from "@/lib/crypto";
+import { encrypt, formatKeyCode, hmac, randomFrom, SAFE_ALPHABET, serializePayload } from "@/lib/crypto";
+import { sanitizeRichHtml } from "@/lib/delivery";
+import { normalizePayloadForHash, parseStockLines } from "@/lib/stockParse";
+import { logStockHistory } from "@/lib/notify";
 import {
   editorTreeSchema,
   ensureSystemPages,
@@ -45,6 +48,13 @@ const productSchema = z.object({
   daily_replacement_limit: z.number().int().min(0).max(50).default(7),
   transferable: z.boolean().default(false),
   transfer_rules: z.string().max(300).nullish(),
+  delivery_instructions: z
+    .string()
+    .max(15000)
+    .nullish()
+    .transform((v) => (v ? sanitizeRichHtml(v) : null)),
+  delivery_order: z.enum(["fifo", "lifo", "random"]).default("fifo"),
+  low_stock_threshold: z.number().int().min(0).max(500).default(5),
 });
 
 const KEYS_SQL = `SELECT * FROM (
@@ -137,6 +147,8 @@ async function route(method: string, path: string, req: Request, body: Record<st
         `SELECT p.*,
                 count(i.id) FILTER (WHERE i.status = 'available' AND (i.expires_at IS NULL OR i.expires_at > now()))::int AS stock_available,
                 count(i.id) FILTER (WHERE i.status = 'assigned')::int AS stock_assigned,
+                count(i.id) FILTER (WHERE i.status = 'disabled')::int AS stock_disabled,
+                count(i.id) FILTER (WHERE i.status = 'expired' OR (i.status = 'available' AND i.expires_at <= now()))::int AS stock_expired,
                 count(i.id)::int AS stock_total
            FROM products p
            LEFT JOIN inventory i ON i.product_id = p.id
@@ -153,8 +165,8 @@ async function route(method: string, path: string, req: Request, body: Record<st
       const {
         rows: [p],
       } = await pool.query(
-        `INSERT INTO products (slug, name, description, category, logo_url, price_cents, visible, available, daily_replacement_limit, transferable, transfer_rules)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+        `INSERT INTO products (slug, name, description, category, logo_url, price_cents, visible, available, daily_replacement_limit, transferable, transfer_rules, delivery_instructions, delivery_order, low_stock_threshold)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
         [
           slug,
           d.name,
@@ -167,6 +179,9 @@ async function route(method: string, path: string, req: Request, body: Record<st
           d.daily_replacement_limit,
           d.transferable,
           d.transfer_rules || null,
+          d.delivery_instructions || null,
+          d.delivery_order,
+          d.low_stock_threshold,
         ]
       );
       return J({ id: p.id }, 201);
@@ -193,19 +208,127 @@ async function route(method: string, path: string, req: Request, body: Record<st
 
     case "GET stock": {
       const p = url.searchParams;
+      const qRaw = p.get("q")?.trim() || null;
+      const prodFilter = p.get("product") || null;
+      const statusFilter = p.get("status") || null;
+      const [{ rows }, { rows: summary }] = await Promise.all([
+        pool.query(
+          `SELECT i.id, i.product_id, pr.name AS product, i.status, i.instructions, i.notices, i.expires_at, i.created_at, i.assigned_at, u.username AS assigned_to
+             FROM inventory i
+             JOIN products pr ON pr.id = i.product_id
+             LEFT JOIN users u ON u.id = i.assigned_to
+            WHERE ($1::uuid IS NULL OR i.product_id = $1)
+              AND ($2::text IS NULL OR i.status = $2)
+              AND (
+                $3::text IS NULL
+                OR i.id::text ILIKE $3 || '%'
+                OR pr.name ILIKE '%' || $3 || '%'
+                OR COALESCE(u.username, '') ILIKE '%' || $3 || '%'
+                OR COALESCE(i.instructions, '') ILIKE '%' || $3 || '%'
+              )
+            ORDER BY i.created_at DESC
+            LIMIT 250`,
+          [prodFilter, statusFilter, qRaw ? qRaw.replace(/[%_\\]/g, "") : null]
+        ),
+        pool.query(
+          `SELECT p.id, p.name, p.low_stock_threshold, p.delivery_order,
+                  count(i.id) FILTER (WHERE i.status = 'available' AND (i.expires_at IS NULL OR i.expires_at > now()))::int AS available,
+                  count(i.id) FILTER (WHERE i.status = 'assigned')::int AS sold,
+                  count(i.id) FILTER (WHERE i.status = 'disabled')::int AS disabled,
+                  count(i.id) FILTER (WHERE i.status = 'expired' OR (i.status = 'available' AND i.expires_at <= now()))::int AS expired,
+                  count(i.id)::int AS total
+             FROM products p
+             LEFT JOIN inventory i ON i.product_id = p.id
+            GROUP BY p.id
+            ORDER BY p.name ASC`
+        ),
+      ]);
+      return J({ rows, summary });
+    }
+
+    case "GET stock/history": {
+      const pid = url.searchParams.get("product") || null;
       const { rows } = await pool.query(
-        `SELECT i.id, i.product_id, pr.name AS product, i.status, i.instructions, i.notices, i.expires_at, i.created_at, u.username AS assigned_to
+        `SELECT h.id, h.product_id, pr.name AS product, h.inventory_id, h.action, h.delta, h.details, h.created_at, au.email AS admin_email
+           FROM stock_history h
+           JOIN products pr ON pr.id = h.product_id
+           LEFT JOIN admin_users au ON au.id = h.admin_id
+          WHERE ($1::uuid IS NULL OR h.product_id = $1)
+          ORDER BY h.created_at DESC
+          LIMIT 150`,
+        [pid ? uuid.parse(pid) : null]
+      );
+      return J({ rows });
+    }
+
+    case "GET stock/export": {
+      const p = url.searchParams;
+      const qRaw = p.get("q")?.trim() || null;
+      const { rows } = await pool.query(
+        `SELECT i.id, pr.name AS product, i.status, u.username AS assigned_to, i.assigned_at, i.expires_at, i.instructions, i.notices, i.created_at
            FROM inventory i
            JOIN products pr ON pr.id = i.product_id
            LEFT JOIN users u ON u.id = i.assigned_to
           WHERE ($1::uuid IS NULL OR i.product_id = $1)
             AND ($2::text IS NULL OR i.status = $2)
-            AND ($3::text IS NULL OR i.id::text ILIKE $3 || '%')
+            AND (
+              $3::text IS NULL
+              OR i.id::text ILIKE $3 || '%'
+              OR pr.name ILIKE '%' || $3 || '%'
+              OR COALESCE(u.username, '') ILIKE '%' || $3 || '%'
+            )
           ORDER BY i.created_at DESC
-          LIMIT 250`,
-        [p.get("product") || null, p.get("status") || null, p.get("q")?.replace(/[^0-9a-fA-F-]/g, "") || null]
+          LIMIT 10000`,
+        [p.get("product") || null, p.get("status") || null, qRaw ? qRaw.replace(/[%_\\]/g, "") : null]
       );
-      return J({ rows });
+      const csv =
+        "ID,Product,Status,Assigned To,Assigned At,Expires At,Instructions,Notices,Created At\n" +
+        rows
+          .map((r) =>
+            [
+              r.id,
+              r.product,
+              r.status,
+              r.assigned_to ?? "",
+              r.assigned_at ?? "",
+              r.expires_at ?? "",
+              r.instructions ?? "",
+              r.notices ?? "",
+              r.created_at,
+            ]
+              .map(csvCell)
+              .join(",")
+          )
+          .join("\n");
+      return new NextResponse(csv, {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="stock-export-${new Date().toISOString().slice(0, 10)}.csv"`,
+        },
+      });
+    }
+
+    case "POST stock/check-duplicates": {
+      const d = z.object({ productId: uuid, raw: z.string().max(2_000_000) }).parse(body);
+      const parsed = parseStockLines(d.raw);
+      let existingDuplicates = 0;
+      if (parsed.uniqueRows.length > 0) {
+        const hashes = parsed.uniqueRows.map((r) => hmac(r.normalizedForHash));
+        const { rows: matches } = await pool.query(
+          `SELECT DISTINCT payload_hash FROM inventory WHERE product_id = $1 AND payload_hash = ANY($2)`,
+          [d.productId, hashes]
+        );
+        existingDuplicates = matches.length;
+      }
+      return J({
+        totalNonEmpty: parsed.uniqueRows.length + parsed.inBatchDuplicates + parsed.invalidLines.length,
+        uniqueCount: parsed.uniqueRows.length,
+        inBatchDuplicates: parsed.inBatchDuplicates,
+        existingDuplicates,
+        netNewCount: Math.max(0, parsed.uniqueRows.length - existingDuplicates),
+        invalidCount: parsed.invalidLines.length,
+        invalidSample: parsed.invalidLines.slice(0, 5),
+      });
     }
 
     case "POST stock/add": {
@@ -221,50 +344,97 @@ async function route(method: string, path: string, req: Request, body: Record<st
           instructions: z.string().max(1000).nullish(),
           notices: z.string().max(1000).nullish(),
           expiresAt: date,
+          allowDuplicates: z.boolean().default(false),
         })
         .parse(body);
       const serialized = buildPayloadFromBody(d);
       if (!serialized) return J({ error: "Provide credentials or a license key." }, 400);
-      await pool.query(
-        `INSERT INTO inventory (product_id, payload_enc, instructions, notices, expires_at) VALUES ($1,$2,$3,$4,$5)`,
-        [d.productId, encrypt(serialized), d.instructions || null, d.notices || null, d.expiresAt]
+      const pHash = hmac(normalizePayloadForHash(serialized));
+      if (!d.allowDuplicates) {
+        const dup = await pool.query(
+          `SELECT 1 FROM inventory WHERE product_id = $1 AND payload_hash = $2 LIMIT 1`,
+          [d.productId, pHash]
+        );
+        if (dup.rowCount) {
+          return J({ error: "Duplicate key or credentials already exist for this product." }, 409);
+        }
+      }
+      const {
+        rows: [inserted],
+      } = await pool.query(
+        `INSERT INTO inventory (product_id, payload_enc, payload_hash, instructions, notices, expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+        [d.productId, encrypt(serialized), pHash, d.instructions || null, d.notices || null, d.expiresAt]
       );
-      return J({ ok: true }, 201);
+      await logStockHistory(pool, {
+        productId: d.productId,
+        inventoryId: inserted.id,
+        adminId: admin.id,
+        action: "added",
+        delta: 1,
+        details: "Single stock item added",
+      });
+      return J({ ok: true, id: inserted.id }, 201);
     }
 
     case "POST stock/bulk": {
-      const d = z.object({ productId: uuid, csv: z.string().max(2_000_000) }).parse(body);
-      const lines = d.csv
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean);
-      if (/^(payload|email|key)\b/i.test(lines[0] ?? "")) lines.shift();
-      if (!lines.length || lines.length > 5000) return J({ error: "Provide 1 to 5,000 rows" }, 400);
+      const d = z
+        .object({
+          productId: uuid,
+          csv: z.string().max(2_000_000),
+          skipDuplicates: z.boolean().default(true),
+        })
+        .parse(body);
+      const parsed = parseStockLines(d.csv);
+      if (!parsed.uniqueRows.length) {
+        return J({ error: "Provide 1 to 5,000 valid rows" }, 400);
+      }
+      if (parsed.uniqueRows.length > 5000) {
+        return J({ error: "Provide 1 to 5,000 rows per import" }, 400);
+      }
+
       const db = await pool.connect();
+      let insertedCount = 0;
+      let existingDuplicates = 0;
       try {
         await db.query("BEGIN");
-        for (const l of lines) {
-          const cols = l.split(",").map((s) => s.trim());
-          // Supports either: "payload,instructions,YYYY-MM-DD" OR "email:password,instructions,YYYY-MM-DD"
-          const [payload, instr, exp, notices] = cols;
-          if (!payload || payload.length > 2000) throw new Error(`Invalid row: ${l.slice(0, 40)}`);
-          let serialized = payload;
-          if (payload.includes(":") && !payload.includes(" ") && !payload.startsWith("{")) {
-            const [em, ...pwParts] = payload.split(":");
-            if (em.includes("@") && pwParts.length > 0) {
-              serialized = serializePayload({ email: em, password: pwParts.join(":") });
-            }
+        const hashedRows = parsed.uniqueRows.map((row) => ({
+          ...row,
+          hashBuf: hmac(row.normalizedForHash),
+        }));
+
+        const existingSet = new Set<string>();
+        if (d.skipDuplicates) {
+          const { rows: matches } = await db.query(
+            `SELECT DISTINCT payload_hash FROM inventory WHERE product_id = $1 AND payload_hash = ANY($2)`,
+            [d.productId, hashedRows.map((r) => r.hashBuf)]
+          );
+          for (const m of matches) {
+            if (Buffer.isBuffer(m.payload_hash)) existingSet.add(m.payload_hash.toString("hex"));
+          }
+        }
+
+        for (const r of hashedRows) {
+          if (d.skipDuplicates && existingSet.has(r.hashBuf.toString("hex"))) {
+            existingDuplicates++;
+            continue;
           }
           await db.query(
-            `INSERT INTO inventory (product_id, payload_enc, instructions, notices, expires_at) VALUES ($1,$2,$3,$4,$5)`,
-            [
-              d.productId,
-              encrypt(serialized),
-              instr || null,
-              notices || null,
-              /^\d{4}-\d{2}-\d{2}$/.test(exp ?? "") ? exp : null,
-            ]
+            `INSERT INTO inventory (product_id, payload_enc, payload_hash, instructions, notices, expires_at)
+             VALUES ($1,$2,$3,$4,$5,$6)`,
+            [d.productId, encrypt(r.serialized), r.hashBuf, r.instructions, r.notices, r.expiresAt]
           );
+          insertedCount++;
+        }
+
+        if (insertedCount > 0) {
+          await logStockHistory(db, {
+            productId: d.productId,
+            adminId: admin.id,
+            action: "bulk_added",
+            delta: insertedCount,
+            details: `Bulk imported ${insertedCount} item(s) (${parsed.inBatchDuplicates + existingDuplicates} duplicate(s) skipped)`,
+          });
         }
         await db.query("COMMIT");
       } catch (e: unknown) {
@@ -273,7 +443,113 @@ async function route(method: string, path: string, req: Request, body: Record<st
       } finally {
         db.release();
       }
-      return J({ added: lines.length }, 201);
+      return J(
+        {
+          added: insertedCount,
+          skippedDuplicates: parsed.inBatchDuplicates + existingDuplicates,
+          inBatchDuplicates: parsed.inBatchDuplicates,
+          existingDuplicates,
+          invalidCount: parsed.invalidLines.length,
+        },
+        201
+      );
+    }
+
+    case "POST stock/replace": {
+      const d = z
+        .object({
+          productId: uuid,
+          raw: z.string().max(2_000_000),
+          skipDuplicates: z.boolean().default(true),
+          mode: z.enum(["disable_old", "delete_unused"]).default("disable_old"),
+        })
+        .parse(body);
+      const parsed = parseStockLines(d.raw);
+      if (!parsed.uniqueRows.length) return J({ error: "Provide 1 to 5,000 valid replacement rows" }, 400);
+      if (parsed.uniqueRows.length > 5000) return J({ error: "Provide 1 to 5,000 rows per replace" }, 400);
+
+      const db = await pool.connect();
+      let retiredCount = 0;
+      let insertedCount = 0;
+      let existingDuplicates = 0;
+      try {
+        await db.query("BEGIN");
+
+        if (d.mode === "delete_unused") {
+          const del = await db.query(
+            `DELETE FROM inventory i
+              WHERE i.product_id = $1
+                AND i.status = 'available'
+                AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.inventory_id = i.id)
+                AND NOT EXISTS (SELECT 1 FROM account_replacements a WHERE a.old_inventory_id = i.id OR a.new_inventory_id = i.id)`,
+            [d.productId]
+          );
+          const fallbackDisable = await db.query(
+            `UPDATE inventory SET status = 'disabled' WHERE product_id = $1 AND status = 'available'`,
+            [d.productId]
+          );
+          retiredCount = (del.rowCount ?? 0) + (fallbackDisable.rowCount ?? 0);
+        } else {
+          const dis = await db.query(
+            `UPDATE inventory SET status = 'disabled' WHERE product_id = $1 AND status = 'available'`,
+            [d.productId]
+          );
+          retiredCount = dis.rowCount ?? 0;
+        }
+
+        const hashedRows = parsed.uniqueRows.map((row) => ({
+          ...row,
+          hashBuf: hmac(row.normalizedForHash),
+        }));
+
+        const existingSet = new Set<string>();
+        if (d.skipDuplicates) {
+          const { rows: matches } = await db.query(
+            `SELECT DISTINCT payload_hash FROM inventory WHERE product_id = $1 AND status IN ('available', 'assigned') AND payload_hash = ANY($2)`,
+            [d.productId, hashedRows.map((r) => r.hashBuf)]
+          );
+          for (const m of matches) {
+            if (Buffer.isBuffer(m.payload_hash)) existingSet.add(m.payload_hash.toString("hex"));
+          }
+        }
+
+        for (const r of hashedRows) {
+          if (d.skipDuplicates && existingSet.has(r.hashBuf.toString("hex"))) {
+            existingDuplicates++;
+            continue;
+          }
+          await db.query(
+            `INSERT INTO inventory (product_id, payload_enc, payload_hash, instructions, notices, expires_at)
+             VALUES ($1,$2,$3,$4,$5,$6)`,
+            [d.productId, encrypt(r.serialized), r.hashBuf, r.instructions, r.notices, r.expiresAt]
+          );
+          insertedCount++;
+        }
+
+        await logStockHistory(db, {
+          productId: d.productId,
+          adminId: admin.id,
+          action: "replaced",
+          delta: insertedCount - retiredCount,
+          details: `Replaced ${retiredCount} available item(s) with ${insertedCount} new item(s) (${d.mode === "delete_unused" ? "unused removed" : "old disabled"})`,
+        });
+
+        await db.query("COMMIT");
+      } catch (e: unknown) {
+        await db.query("ROLLBACK");
+        return J({ error: (e as Error).message }, 400);
+      } finally {
+        db.release();
+      }
+
+      return J({
+        retiredCount,
+        added: insertedCount,
+        skippedDuplicates: parsed.inBatchDuplicates + existingDuplicates,
+        inBatchDuplicates: parsed.inBatchDuplicates,
+        existingDuplicates,
+        invalidCount: parsed.invalidLines.length,
+      });
     }
 
     case "POST stock/edit": {
@@ -290,24 +566,59 @@ async function route(method: string, path: string, req: Request, body: Record<st
         })
         .parse(body);
       const serialized = buildPayloadFromBody(d);
-      await pool.query(
+      const pHash = serialized ? hmac(normalizePayloadForHash(serialized)) : null;
+      const {
+        rows: [updated],
+      } = await pool.query(
         `UPDATE inventory
             SET payload_enc = COALESCE($2, payload_enc),
-                instructions = COALESCE($3, instructions),
-                notices = COALESCE($4, notices),
-                expires_at = COALESCE($5, expires_at)
-          WHERE id = $1`,
-        [d.id, serialized ? encrypt(serialized) : null, d.instructions ?? null, d.notices ?? null, d.expiresAt]
+                payload_hash = COALESCE($3, payload_hash),
+                instructions = CASE WHEN $4::text IS NULL THEN instructions ELSE NULLIF($4, '') END,
+                notices = CASE WHEN $5::text IS NULL THEN notices ELSE NULLIF($5, '') END,
+                expires_at = $6
+          WHERE id = $1
+          RETURNING product_id`,
+        [
+          d.id,
+          serialized ? encrypt(serialized) : null,
+          pHash,
+          d.instructions === undefined ? null : d.instructions ?? "",
+          d.notices === undefined ? null : d.notices ?? "",
+          d.expiresAt,
+        ]
       );
+      if (updated) {
+        await logStockHistory(pool, {
+          productId: updated.product_id,
+          inventoryId: d.id,
+          adminId: admin.id,
+          action: "edited",
+          delta: 0,
+          details: serialized ? "Updated credentials and metadata" : "Updated metadata/expiry",
+        });
+      }
       return J({ ok: true });
     }
 
     case "POST stock/status": {
       const d = ids.extend({ status: z.enum(["available", "disabled", "expired"]) }).parse(body);
       const r = await pool.query(
-        `UPDATE inventory SET status = $2 WHERE id = ANY($1) AND status IN ('available','disabled','expired')`,
+        `UPDATE inventory SET status = $2 WHERE id = ANY($1) AND status IN ('available','disabled','expired') RETURNING product_id`,
         [d.ids, d.status]
       );
+      const byProd = new Map<string, number>();
+      for (const row of r.rows) {
+        byProd.set(row.product_id, (byProd.get(row.product_id) ?? 0) + 1);
+      }
+      for (const [productId, count] of byProd) {
+        await logStockHistory(pool, {
+          productId,
+          adminId: admin.id,
+          action: `status_${d.status}`,
+          delta: 0,
+          details: `Marked ${count} item(s) as ${d.status}`,
+        });
+      }
       return J({ count: r.rowCount });
     }
 
@@ -317,9 +628,23 @@ async function route(method: string, path: string, req: Request, body: Record<st
         `DELETE FROM inventory i
           WHERE i.id = ANY($1) AND i.status <> 'assigned'
             AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.inventory_id = i.id)
-            AND NOT EXISTS (SELECT 1 FROM account_replacements a WHERE a.old_inventory_id = i.id OR a.new_inventory_id = i.id)`,
+            AND NOT EXISTS (SELECT 1 FROM account_replacements a WHERE a.old_inventory_id = i.id OR a.new_inventory_id = i.id)
+          RETURNING i.product_id`,
         [d.ids]
       );
+      const byProd = new Map<string, number>();
+      for (const row of r.rows) {
+        byProd.set(row.product_id, (byProd.get(row.product_id) ?? 0) + 1);
+      }
+      for (const [productId, count] of byProd) {
+        await logStockHistory(pool, {
+          productId,
+          adminId: admin.id,
+          action: "deleted",
+          delta: -count,
+          details: `Deleted ${count} unused item(s)`,
+        });
+      }
       return J({ count: r.rowCount });
     }
 
