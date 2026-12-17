@@ -172,17 +172,23 @@ export default function Shell({
           </div>
         )}
 
-        <header className="relative flex items-center justify-between border-b border-white/10 bg-[var(--vault-secondary)]/60 px-4 py-3.5 backdrop-blur sm:px-6">
-          <div className="flex items-center gap-3 lg:hidden">
+        <header className="relative flex items-center justify-between gap-3 border-b border-white/10 bg-[var(--vault-secondary)]/60 px-4 py-3.5 backdrop-blur sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-3 lg:hidden">
             <button
               aria-label="Open menu"
               onClick={() => setMobileOpen(true)}
-              className="rounded-lg border border-white/15 p-2 text-[#A5B5A9] hover:text-white"
+              className="shrink-0 rounded-lg border border-white/15 p-2 text-[#A5B5A9] hover:text-white"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <Link href="/dashboard" className="text-lg font-bold text-[var(--vault-accent)]">
-              {settings.site_name}
+            <Link
+              href="/dashboard"
+              className="flex min-w-0 items-center gap-2.5 whitespace-nowrap text-lg font-bold tracking-tight text-[var(--vault-accent)]"
+            >
+              {settings.logo_url && (
+                <img src={settings.logo_url} alt={settings.site_name} className="h-7 w-7 shrink-0 rounded-lg object-cover" />
+              )}
+              <span className="truncate whitespace-nowrap">{settings.site_name}</span>
             </Link>
           </div>
 
@@ -190,35 +196,21 @@ export default function Shell({
             Signed in as <span className="font-medium text-white">{username}</span>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <Link
-              href="/dashboard/redeem"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--vault-accent)] px-3.5 py-2 text-xs font-semibold text-[#071B10] transition hover:brightness-110 sm:text-sm"
-            >
-              <KeyRound className="h-4 w-4" /> Quick Redeem
-            </Link>
-
+          <div className="flex shrink-0 items-center gap-2.5">
             <button
               onClick={toggleBell}
               aria-label="Notifications"
-              className="relative rounded-xl border border-white/15 px-3 py-2 text-sm text-[#A5B5A9] transition hover:bg-white/5 hover:text-white"
+              className="relative flex h-10 items-center justify-center rounded-xl border border-white/15 px-3 text-sm text-[#A5B5A9] transition hover:bg-white/5 hover:text-white"
             >
               <span className="inline-flex items-center gap-1.5">
-                <Bell className="h-4 w-4" />
-                <span className="hidden sm:inline">Notifications</span>
+                <Bell className="h-4 w-4 shrink-0" />
+                <span className="hidden lg:inline">Notifications</span>
               </span>
               {Boolean(n?.unread) && (
                 <span className="ml-1.5 rounded-full bg-[var(--vault-accent)] px-1.5 py-0.5 text-[11px] font-bold text-[#071B10]">
                   {n?.unread}
                 </span>
               )}
-            </button>
-
-            <button
-              onClick={logout}
-              className="rounded-xl border border-white/15 px-3 py-2 text-xs text-[#A5B5A9] transition hover:bg-white/5 hover:text-white lg:hidden"
-            >
-              Log out
             </button>
           </div>
 
