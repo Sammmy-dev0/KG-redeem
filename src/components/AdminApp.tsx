@@ -59,8 +59,8 @@ function useFlash() {
   const el = m && (
     <p
       role="status"
-      className={`rounded-xl px-4 py-2.5 text-sm ${
-        m.ok ? "bg-[var(--vault-accent)]/15 text-[var(--vault-accent)]" : "bg-red-500/15 text-red-300"
+      className={`rounded-[10px] px-4 py-2.5 text-sm ${
+        m.ok ? "border border-emerald-200 bg-emerald-50 text-emerald-700" : "border border-red-200 bg-red-50 text-red-700"
       }`}
     >
       {m.t}
@@ -69,12 +69,13 @@ function useFlash() {
   return { run, el };
 }
 
-const card = "rounded-2xl border border-white/10 bg-[var(--vault-card)]/75 p-5 shadow-lg shadow-black/20";
+const card = "rounded-[20px] bg-white p-6 text-[#151717] shadow-xl shadow-black/25";
 const inp =
-  "rounded-xl border border-white/10 bg-[var(--vault-bg)] px-3 py-2 text-sm text-[#F5F7F5] outline-none focus:border-[var(--vault-accent)]";
+  "rounded-[10px] border-[1.5px] border-[#ecedec] bg-white px-3 py-2 text-sm text-[#151717] placeholder:text-[#6b7280] outline-none transition focus:border-[#2d79f3]";
 const btn =
-  "rounded-xl bg-[var(--vault-accent)] px-4 py-2 text-sm font-semibold text-[#071B10] transition hover:brightness-110 disabled:opacity-50";
-const ghost = "rounded-xl border border-white/15 px-3 py-2 text-sm transition hover:bg-white/5 disabled:opacity-50";
+  "rounded-[10px] bg-[#151717] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#252727] disabled:opacity-50";
+const ghost =
+  "rounded-[10px] border border-[#ecedec] bg-white px-3 py-2 text-sm font-medium text-[#151717] transition hover:border-[#2d79f3] disabled:opacity-50";
 const day = (d?: string | null) => (d ? new Date(d).toLocaleDateString() : "—");
 const toggleIn = (a: string[], id: string) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]);
 
@@ -114,8 +115,8 @@ function ProductSelect({
 
 function Overview() {
   const { data: s, err } = useApi("stats");
-  if (err) return <p className="text-red-300">{err}</p>;
-  if (!s) return <div className="h-48 animate-pulse rounded-2xl bg-[var(--vault-card)]/60" />;
+  if (err) return <p className="text-red-600">{err}</p>;
+  if (!s) return <div className="h-48 animate-pulse rounded-[20px] bg-white/10" />;
   const tiles: [string, number][] = [
     ["Registered customers", s.customers],
     ["Total generated keys", s.keys_total],
@@ -130,25 +131,25 @@ function Overview() {
   ];
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Admin Overview</h1>
+      <h1 className="text-2xl font-semibold text-white">Admin Overview</h1>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {tiles.map(([label, val]) => (
           <div key={label} className={card}>
-            <p className="text-3xl font-bold text-[var(--vault-accent)]">{val}</p>
-            <p className="mt-1 text-xs text-[#A5B5A9]">{label}</p>
+            <p className="text-3xl font-bold text-[#2d79f3]">{val}</p>
+            <p className="mt-1 text-xs text-[#6b7280]">{label}</p>
           </div>
         ))}
       </div>
       <div className={card}>
         <h2 className="mb-3 font-semibold">Recent Customer Activity</h2>
         {s.recent.length === 0 ? (
-          <p className="text-sm text-[#A5B5A9]">No redemptions yet.</p>
+          <p className="text-sm text-[#6b7280]">No redemptions yet.</p>
         ) : (
           s.recent.map((r: any, i: number) => (
-            <p key={i} className="border-t border-white/5 py-2 text-sm first:border-0">
-              <strong className="text-white">{r.username}</strong> redeemed{" "}
-              <span className="text-[var(--vault-accent)]">{r.product}</span>{" "}
-              <span className="text-xs text-[#A5B5A9]">on {new Date(r.created_at).toLocaleString()}</span>
+            <p key={i} className="border-t border-[#ecedec] py-2 text-sm first:border-0">
+              <strong className="text-[#151717]">{r.username}</strong> redeemed{" "}
+              <span className="text-[#2d79f3]">{r.product}</span>{" "}
+              <span className="text-xs text-[#6b7280]">on {new Date(r.created_at).toLocaleString()}</span>
             </p>
           ))
         )}
@@ -215,7 +216,7 @@ function Products() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Product Management</h1>
+      <h1 className="text-2xl font-semibold text-white">Product Management</h1>
       <div className={`${card} space-y-3`}>
         <h2 className="font-semibold">{editId ? "Edit product" : "Add product"}</h2>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -261,7 +262,7 @@ function Products() {
             value={f.price}
             onChange={(e) => set("price", e.target.value)}
           />
-          <label className="text-sm text-[#A5B5A9]">
+          <label className="text-sm text-[#6b7280]">
             Daily replacement limit{" "}
             <input
               className={`${inp} ml-2 w-20`}
@@ -284,7 +285,7 @@ function Products() {
             <label key={k} className="flex items-center gap-2 capitalize">
               <input
                 type="checkbox"
-                className="accent-[var(--vault-accent)]"
+                className="accent-[#2d79f3]"
                 checked={f[k]}
                 onChange={(e) => set(k, e.target.checked)}
               />
@@ -309,7 +310,7 @@ function Products() {
       </div>
 
       {el}
-      {err && <p className="text-red-300">{err}</p>}
+      {err && <p className="text-red-600">{err}</p>}
 
       <div className="space-y-3">
         {(data?.products ?? []).map((p: any) => (
@@ -317,15 +318,15 @@ function Products() {
             {p.logo_url ? (
               <img src={p.logo_url} alt="" className="h-10 w-10 rounded-xl object-cover" />
             ) : (
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--vault-accent)]/15 font-bold text-[var(--vault-accent)]">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2d79f3]/10 font-bold text-[#2d79f3]">
                 {p.name[0]}
               </div>
             )}
             <div className="min-w-0 flex-1">
               <p className="font-semibold">
-                {p.name} <span className="text-xs text-[#A5B5A9]">{p.category}</span>
+                {p.name} <span className="text-xs text-[#6b7280]">{p.category}</span>
               </p>
-              <p className={`text-xs ${p.stock_available < 5 ? "text-amber-300" : "text-[#A5B5A9]"}`}>
+              <p className={`text-xs ${p.stock_available < 5 ? "text-amber-600" : "text-[#6b7280]"}`}>
                 {p.stock_available} available · {p.stock_assigned} assigned · {p.stock_total} total
                 {p.stock_available < 5 && " (low stock)"}
               </p>
@@ -340,7 +341,7 @@ function Products() {
               Edit
             </button>
             <button
-              className={`${ghost} text-red-300`}
+              className={`${ghost} text-red-600`}
               onClick={() =>
                 confirm(`Delete ${p.name}?`) &&
                 run(async () => {
@@ -390,15 +391,15 @@ function Stock() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Stock &amp; Inventory Management</h1>
+      <h1 className="text-2xl font-semibold text-white">Stock &amp; Inventory Management</h1>
 
       {/* Product-wise Stock Summary */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {prods.map((p: any) => (
           <div key={p.id} className={card}>
             <p className="truncate font-medium">{p.name}</p>
-            <p className="mt-1 text-xs text-[#A5B5A9]">
-              <span className={p.stock_available < 5 ? "text-amber-300" : "text-[var(--vault-accent)]"}>
+            <p className="mt-1 text-xs text-[#6b7280]">
+              <span className={p.stock_available < 5 ? "text-amber-600" : "text-[#2d79f3]"}>
                 {p.stock_available} available
               </span>{" "}
               · {p.stock_assigned} assigned · {p.stock_total} total
@@ -464,7 +465,7 @@ function Stock() {
             value={add.notices}
             onChange={(e) => setAdd({ ...add, notices: e.target.value })}
           />
-          <label className="block text-sm text-[#A5B5A9]">
+          <label className="block text-sm text-[#6b7280]">
             Expires{" "}
             <input
               type="date"
@@ -499,7 +500,7 @@ function Stock() {
 
         <div className={`${card} space-y-3`}>
           <h2 className="font-semibold">Bulk Upload (CSV)</h2>
-          <p className="text-xs text-[#A5B5A9]">
+          <p className="text-xs text-[#6b7280]">
             One item per line: <code>email:password, instructions, YYYY-MM-DD</code> or{" "}
             <code>license-key, instructions, YYYY-MM-DD</code>. Uses the product selected on the left.
           </p>
@@ -538,7 +539,7 @@ function Stock() {
       {el}
 
       {editItem && (
-        <div className={`${card} space-y-3 border-[var(--vault-accent)]/40`}>
+        <div className={`${card} space-y-3 border-[#2d79f3]/40`}>
           <div className="flex items-center justify-between">
             <h3 className="font-semibold">Edit Stock {editItem.id.slice(0, 8)}</h3>
             <button className={ghost} onClick={() => setEditItem(null)}>
@@ -618,7 +619,7 @@ function Stock() {
               Mark expired
             </button>
             <button
-              className={`${ghost} text-red-300`}
+              className={`${ghost} text-red-600`}
               disabled={!sel.length}
               onClick={() => confirm(`Delete ${sel.length} unused stock item(s)?`) && bulk("stock/delete", {}, "Deleted")}
             >
@@ -627,10 +628,10 @@ function Stock() {
           </span>
         </div>
 
-        {err && <p className="text-red-300">{err}</p>}
+        {err && <p className="text-red-600">{err}</p>}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase text-[#A5B5A9]">
+            <thead className="text-xs uppercase text-[#6b7280]">
               <tr>
                 <th className="w-8 p-2" />
                 <th className="p-2">ID</th>
@@ -644,11 +645,11 @@ function Stock() {
             </thead>
             <tbody>
               {(data?.rows ?? []).map((r: any) => (
-                <tr key={r.id} className="border-t border-white/5">
+                <tr key={r.id} className="border-t border-[#ecedec]">
                   <td className="p-2">
                     <input
                       type="checkbox"
-                      className="accent-[var(--vault-accent)]"
+                      className="accent-[#2d79f3]"
                       checked={sel.includes(r.id)}
                       onChange={() => setSel(toggleIn(sel, r.id))}
                     />
@@ -661,7 +662,7 @@ function Stock() {
                   <td className="p-2">{day(r.created_at)}</td>
                   <td className="space-x-2 p-2 text-right">
                     <button
-                      className="text-xs text-[var(--vault-accent)] hover:underline"
+                      className="text-xs text-[#2d79f3] hover:underline"
                       onClick={() =>
                         setEditItem({
                           id: r.id,
@@ -676,7 +677,7 @@ function Stock() {
                     </button>
                     {r.status !== "assigned" && (
                       <button
-                        className="text-xs text-red-300 hover:underline"
+                        className="text-xs text-red-600 hover:underline"
                         onClick={() =>
                           confirm("Remove this unused stock item?") &&
                           run(async () => {
@@ -695,7 +696,7 @@ function Stock() {
             </tbody>
           </table>
         </div>
-        {data && !data.rows.length && <p className="text-sm text-[#A5B5A9]">No stock matches these filters.</p>}
+        {data && !data.rows.length && <p className="text-sm text-[#6b7280]">No stock matches these filters.</p>}
       </div>
     </div>
   );
@@ -733,7 +734,7 @@ function Keys() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Key Generator &amp; Verification</h1>
+      <h1 className="text-2xl font-semibold text-white">Key Generator &amp; Verification</h1>
 
       <div className={`${card} space-y-3`}>
         <h2 className="font-semibold">Generate Redeem Keys</h2>
@@ -756,7 +757,7 @@ function Keys() {
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">
-          <label className="text-xs text-[#A5B5A9]">
+          <label className="text-xs text-[#6b7280]">
             Key length
             <input
               type="number"
@@ -767,7 +768,7 @@ function Keys() {
               onChange={(e) => set("length", Number(e.target.value))}
             />
           </label>
-          <label className="text-xs text-[#A5B5A9]">
+          <label className="text-xs text-[#6b7280]">
             Prefix (max 8)
             <input
               className={`${inp} mt-1 w-full`}
@@ -777,7 +778,7 @@ function Keys() {
               onChange={(e) => set("prefix", e.target.value)}
             />
           </label>
-          <label className="text-xs text-[#A5B5A9]">
+          <label className="text-xs text-[#6b7280]">
             Characters
             <select
               className={`${inp} mt-1 w-full`}
@@ -797,7 +798,7 @@ function Keys() {
               onChange={(e) => set("custom", e.target.value)}
             />
           )}
-          <label className="text-xs text-[#A5B5A9]">
+          <label className="text-xs text-[#6b7280]">
             Expiration date
             <input
               type="date"
@@ -806,7 +807,7 @@ function Keys() {
               onChange={(e) => set("expiresAt", e.target.value)}
             />
           </label>
-          <label className="text-xs text-[#A5B5A9]">
+          <label className="text-xs text-[#6b7280]">
             Max redemptions
             <input
               type="number"
@@ -816,7 +817,7 @@ function Keys() {
               onChange={(e) => set("maxRedemptions", Number(e.target.value))}
             />
           </label>
-          <label className="text-xs text-[#A5B5A9]">
+          <label className="text-xs text-[#6b7280]">
             Initial status
             <select
               className={`${inp} mt-1 w-full`}
@@ -884,7 +885,7 @@ function Keys() {
               Deactivate
             </button>
             <button
-              className={`${ghost} text-red-300`}
+              className={`${ghost} text-red-600`}
               disabled={!sel.length}
               onClick={() => confirm(`Delete unused keys among ${sel.length} selected?`) && bulk("keys/delete", {}, "Deleted")}
             >
@@ -896,10 +897,10 @@ function Keys() {
           </span>
         </div>
 
-        {err && <p className="text-red-300">{err}</p>}
+        {err && <p className="text-red-600">{err}</p>}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase text-[#A5B5A9]">
+            <thead className="text-xs uppercase text-[#6b7280]">
               <tr>
                 <th className="w-8 p-2" />
                 <th className="p-2">Key</th>
@@ -913,11 +914,11 @@ function Keys() {
             </thead>
             <tbody>
               {(data?.rows ?? []).map((r: any) => (
-                <tr key={r.id} className="border-t border-white/5">
+                <tr key={r.id} className="border-t border-[#ecedec]">
                   <td className="p-2">
                     <input
                       type="checkbox"
-                      className="accent-[var(--vault-accent)]"
+                      className="accent-[#2d79f3]"
                       checked={sel.includes(r.id)}
                       onChange={() => setSel(toggleIn(sel, r.id))}
                     />
@@ -954,7 +955,7 @@ function Customers() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Customer Management</h1>
+      <h1 className="text-2xl font-semibold text-white">Customer Management</h1>
       <div className={`${card} space-y-3`}>
         <input
           className={`${inp} w-full sm:w-80`}
@@ -963,10 +964,10 @@ function Customers() {
           onChange={(e) => setQ(e.target.value)}
         />
         {el}
-        {err && <p className="text-red-300">{err}</p>}
+        {err && <p className="text-red-600">{err}</p>}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase text-[#A5B5A9]">
+            <thead className="text-xs uppercase text-[#6b7280]">
               <tr>
                 <th className="p-2">Username</th>
                 <th className="p-2">Email</th>
@@ -979,10 +980,10 @@ function Customers() {
             </thead>
             <tbody>
               {(data?.rows ?? []).map((c: any) => (
-                <tr key={c.id} className="border-t border-white/5">
+                <tr key={c.id} className="border-t border-[#ecedec]">
                   <td className="p-2 font-medium">{c.username}</td>
                   <td className="p-2">{c.email}</td>
-                  <td className={`p-2 capitalize ${c.status === "suspended" ? "text-red-300" : "text-[var(--vault-accent)]"}`}>
+                  <td className={`p-2 capitalize ${c.status === "suspended" ? "text-red-600" : "text-[#2d79f3]"}`}>
                     {c.status}
                   </td>
                   <td className="p-2">{c.orders}</td>
@@ -1023,7 +1024,7 @@ function Customers() {
       </div>
 
       {detail && (
-        <div className={`${card} space-y-4 border-[var(--vault-accent)]/40`}>
+        <div className={`${card} space-y-4 border-[#2d79f3]/40`}>
           <div className="flex items-center justify-between">
             <h2 className="font-semibold">
               {detail.customer.username} ({detail.customer.email})
@@ -1034,24 +1035,24 @@ function Customers() {
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <h3 className="mb-2 text-sm font-medium text-[#A5B5A9]">Orders &amp; Redeemed Products</h3>
+              <h3 className="mb-2 text-sm font-medium text-[#6b7280]">Orders &amp; Redeemed Products</h3>
               {detail.orders.length === 0 ? (
-                <p className="text-xs text-[#A5B5A9]">No orders.</p>
+                <p className="text-xs text-[#6b7280]">No orders.</p>
               ) : (
                 detail.orders.map((o: any) => (
-                  <p key={o.id} className="border-t border-white/5 py-1.5 text-xs">
+                  <p key={o.id} className="border-t border-[#ecedec] py-1.5 text-xs">
                     <strong>{o.product}</strong> · {o.delivery_status} · {o.replacements} replacements ({day(o.created_at)})
                   </p>
                 ))
               )}
             </div>
             <div>
-              <h3 className="mb-2 text-sm font-medium text-[#A5B5A9]">Replacement History</h3>
+              <h3 className="mb-2 text-sm font-medium text-[#6b7280]">Replacement History</h3>
               {detail.replacements.length === 0 ? (
-                <p className="text-xs text-[#A5B5A9]">No replacements.</p>
+                <p className="text-xs text-[#6b7280]">No replacements.</p>
               ) : (
                 detail.replacements.map((r: any) => (
-                  <p key={r.id} className="border-t border-white/5 py-1.5 text-xs">
+                  <p key={r.id} className="border-t border-[#ecedec] py-1.5 text-xs">
                     <strong>{r.product}</strong> — {r.reason || "No reason"} ({day(r.created_at)})
                   </p>
                 ))
@@ -1069,12 +1070,12 @@ function OrdersAndReplacements() {
   const { data: reps } = useApi("replacements");
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Orders &amp; Replacements</h1>
+      <h1 className="text-2xl font-semibold text-white">Orders &amp; Replacements</h1>
       <div className={`${card} overflow-x-auto`}>
         <h2 className="mb-3 font-semibold">All Orders</h2>
-        {err && <p className="text-red-300">{err}</p>}
+        {err && <p className="text-red-600">{err}</p>}
         <table className="w-full text-left text-sm">
-          <thead className="text-xs uppercase text-[#A5B5A9]">
+          <thead className="text-xs uppercase text-[#6b7280]">
             <tr>
               <th className="p-2">Order</th>
               <th className="p-2">Customer</th>
@@ -1087,7 +1088,7 @@ function OrdersAndReplacements() {
           </thead>
           <tbody>
             {(orders?.rows ?? []).map((o: any) => (
-              <tr key={o.id} className="border-t border-white/5">
+              <tr key={o.id} className="border-t border-[#ecedec]">
                 <td className="p-2 font-mono text-xs">{o.id.slice(0, 8)}</td>
                 <td className="p-2">{o.username}</td>
                 <td className="p-2">{o.product}</td>
@@ -1104,7 +1105,7 @@ function OrdersAndReplacements() {
       <div className={`${card} overflow-x-auto`}>
         <h2 className="mb-3 font-semibold">Account Replacement Log</h2>
         <table className="w-full text-left text-sm">
-          <thead className="text-xs uppercase text-[#A5B5A9]">
+          <thead className="text-xs uppercase text-[#6b7280]">
             <tr>
               <th className="p-2">Date</th>
               <th className="p-2">Customer</th>
@@ -1116,13 +1117,13 @@ function OrdersAndReplacements() {
           </thead>
           <tbody>
             {(reps?.rows ?? []).map((r: any) => (
-              <tr key={r.id} className="border-t border-white/5">
+              <tr key={r.id} className="border-t border-[#ecedec]">
                 <td className="p-2">{new Date(r.created_at).toLocaleString()}</td>
                 <td className="p-2">{r.username}</td>
                 <td className="p-2">{r.product}</td>
                 <td className="p-2 font-mono text-xs">{r.old_inventory_id.slice(0, 8)}</td>
                 <td className="p-2 font-mono text-xs">{r.new_inventory_id.slice(0, 8)}</td>
-                <td className="p-2 text-xs text-[#A5B5A9]">{r.reason ?? "—"}</td>
+                <td className="p-2 text-xs text-[#6b7280]">{r.reason ?? "—"}</td>
               </tr>
             ))}
           </tbody>
@@ -1148,7 +1149,7 @@ function SupportAdmin() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Support Cases</h1>
+      <h1 className="text-2xl font-semibold text-white">Support Cases</h1>
       {el}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className={`${card} space-y-3`}>
@@ -1166,15 +1167,15 @@ function SupportAdmin() {
               <button
                 key={t.id}
                 onClick={() => openTicket(t.id)}
-                className="w-full rounded-xl border border-white/10 bg-[var(--vault-bg)] p-3 text-left hover:border-[var(--vault-accent)]"
+                className="w-full rounded-[10px] border-[1.5px] border-[#ecedec] bg-[#f8f9fa] p-3 text-left transition hover:border-[#2d79f3]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate font-medium">{t.subject}</span>
-                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-xs capitalize text-[var(--vault-accent)]">
+                  <span className="rounded-full bg-[#2d79f3]/10 px-2 py-0.5 text-xs capitalize text-[#2d79f3]">
                     {t.status}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-[#A5B5A9]">
+                <p className="mt-1 text-xs text-[#6b7280]">
                   {t.username} · {t.category} {t.product_name ? `· ${t.product_name}` : ""}
                 </p>
               </button>
@@ -1184,13 +1185,13 @@ function SupportAdmin() {
 
         <div className={`${card} space-y-3`}>
           {!detail ? (
-            <p className="text-sm text-[#A5B5A9]">Select a support ticket to view details and reply.</p>
+            <p className="text-sm text-[#6b7280]">Select a support ticket to view details and reply.</p>
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-semibold">{detail.ticket.subject}</h3>
-                  <p className="text-xs text-[#A5B5A9]">
+                  <p className="text-xs text-[#6b7280]">
                     {detail.ticket.username} ({detail.ticket.email})
                   </p>
                 </div>
@@ -1231,10 +1232,10 @@ function SupportAdmin() {
                 </div>
               </div>
 
-              <div className="max-h-72 space-y-2 overflow-y-auto rounded-xl bg-[var(--vault-bg)] p-3">
+              <div className="max-h-72 space-y-2 overflow-y-auto rounded-[10px] border border-[#ecedec] bg-[#f8f9fa] p-3">
                 {detail.messages.map((m: any) => (
-                  <div key={m.id} className="rounded-lg bg-white/5 p-2.5 text-sm">
-                    <p className="text-[11px] font-semibold uppercase text-[var(--vault-accent)]">
+                  <div key={m.id} className="rounded-lg border border-[#ecedec] bg-white p-2.5 text-sm">
+                    <p className="text-[11px] font-semibold uppercase text-[#2d79f3]">
                       {m.sender_type} · {new Date(m.created_at).toLocaleString()}
                     </p>
                     <p className="mt-1 whitespace-pre-wrap">{m.body}</p>
@@ -1286,7 +1287,7 @@ function AlertsAndBroadcast() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Alerts &amp; Customer Notifications</h1>
+      <h1 className="text-2xl font-semibold text-white">Alerts &amp; Customer Notifications</h1>
       <div className={`${card} space-y-3`}>
         <h2 className="font-semibold">Send Customer Notification</h2>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -1324,14 +1325,14 @@ function AlertsAndBroadcast() {
 
       <div className={`${card} space-y-2`}>
         <h2 className="mb-2 font-semibold">System &amp; Stock Alerts</h2>
-        {err && <p className="text-red-300">{err}</p>}
+        {err && <p className="text-red-600">{err}</p>}
         {(data?.rows ?? []).map((a: any) => (
-          <p key={a.id} className="border-t border-white/5 pt-2 text-sm first:border-0 first:pt-0">
-            <strong className="text-[var(--vault-accent)]">{a.title}:</strong> {a.body}{" "}
-            <span className="text-xs text-[#A5B5A9]">{new Date(a.created_at).toLocaleString()}</span>
+          <p key={a.id} className="border-t border-[#ecedec] pt-2 text-sm first:border-0 first:pt-0">
+            <strong className="text-[#2d79f3]">{a.title}:</strong> {a.body}{" "}
+            <span className="text-xs text-[#6b7280]">{new Date(a.created_at).toLocaleString()}</span>
           </p>
         ))}
-        {data && !data.rows.length && <p className="text-sm text-[#A5B5A9]">No alerts yet.</p>}
+        {data && !data.rows.length && <p className="text-sm text-[#6b7280]">No alerts yet.</p>}
       </div>
     </div>
   );
@@ -1352,7 +1353,7 @@ function SettingsAndLogs() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Website Settings &amp; Audit Logs</h1>
+        <h1 className="text-2xl font-semibold text-white">Website Settings &amp; Audit Logs</h1>
         <a href="/api/admin/backup" className={`${btn} inline-flex items-center gap-2`}>
           <Download className="h-4 w-4" /> Download DB Backup
         </a>
@@ -1364,7 +1365,7 @@ function SettingsAndLogs() {
         <div className={`${card} space-y-4`}>
           <h2 className="font-semibold">Website Configuration (Owner only)</h2>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-xs text-[#A5B5A9]">
+            <label className="text-xs text-[#6b7280]">
               Website Name
               <input
                 className={`${inp} mt-1 w-full`}
@@ -1372,7 +1373,7 @@ function SettingsAndLogs() {
                 onChange={(e) => set("site_name", e.target.value)}
               />
             </label>
-            <label className="text-xs text-[#A5B5A9]">
+            <label className="text-xs text-[#6b7280]">
               Support Email
               <input
                 className={`${inp} mt-1 w-full`}
@@ -1381,7 +1382,7 @@ function SettingsAndLogs() {
               />
             </label>
             <div className="sm:col-span-2">
-              <span className="text-xs text-[#A5B5A9]">Website Logo</span>
+              <span className="text-xs text-[#6b7280]">Website Logo</span>
               <div className="mt-1 flex gap-2">
                 <input
                   className={`${inp} flex-1`}
@@ -1403,7 +1404,7 @@ function SettingsAndLogs() {
                 </label>
               </div>
             </div>
-            <label className="text-xs text-[#A5B5A9] sm:col-span-2">
+            <label className="text-xs text-[#6b7280] sm:col-span-2">
               Description
               <input
                 className={`${inp} mt-1 w-full`}
@@ -1411,7 +1412,7 @@ function SettingsAndLogs() {
                 onChange={(e) => set("description", e.target.value)}
               />
             </label>
-            <label className="text-xs text-[#A5B5A9] sm:col-span-2">
+            <label className="text-xs text-[#6b7280] sm:col-span-2">
               Homepage Announcement Banner
               <input
                 className={`${inp} mt-1 w-full`}
@@ -1427,12 +1428,12 @@ function SettingsAndLogs() {
                 ["accent_color", "Accent Color"],
               ] as const
             ).map(([key, label]) => (
-              <label key={key} className="flex items-center justify-between rounded-xl border border-white/10 bg-[var(--vault-bg)] px-3 py-2 text-xs">
+              <label key={key} className="flex items-center justify-between rounded-[10px] border-[1.5px] border-[#ecedec] bg-[#f8f9fa] px-3 py-2 text-xs">
                 <span>{label}</span>
                 <input type="color" value={f[key]} onChange={(e) => set(key, e.target.value)} />
               </label>
             ))}
-            <label className="text-xs text-[#A5B5A9] sm:col-span-2">
+            <label className="text-xs text-[#6b7280] sm:col-span-2">
               Terms &amp; Conditions
               <textarea
                 rows={3}
@@ -1441,7 +1442,7 @@ function SettingsAndLogs() {
                 onChange={(e) => set("terms_text", e.target.value)}
               />
             </label>
-            <label className="text-xs text-[#A5B5A9] sm:col-span-2">
+            <label className="text-xs text-[#6b7280] sm:col-span-2">
               Privacy Policy
               <textarea
                 rows={3}
@@ -1455,7 +1456,7 @@ function SettingsAndLogs() {
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
-                className="accent-[var(--vault-accent)]"
+                className="accent-[#2d79f3]"
                 checked={Boolean(f.maintenance_mode)}
                 onChange={(e) => set("maintenance_mode", e.target.checked)}
               />
@@ -1480,7 +1481,7 @@ function SettingsAndLogs() {
       <div className={`${card} overflow-x-auto`}>
         <h2 className="mb-3 font-semibold">Admin Activity Audit Log</h2>
         <table className="w-full text-left text-xs">
-          <thead className="uppercase text-[#A5B5A9]">
+          <thead className="uppercase text-[#6b7280]">
             <tr>
               <th className="p-2">Time</th>
               <th className="p-2">Admin</th>
@@ -1491,12 +1492,12 @@ function SettingsAndLogs() {
           </thead>
           <tbody>
             {(logs?.rows ?? []).map((l: any) => (
-              <tr key={l.id} className="border-t border-white/5">
+              <tr key={l.id} className="border-t border-[#ecedec]">
                 <td className="p-2">{new Date(l.created_at).toLocaleString()}</td>
                 <td className="p-2">{l.admin_email ?? "system"}</td>
-                <td className="p-2 font-mono text-[var(--vault-accent)]">{l.action}</td>
+                <td className="p-2 font-mono text-[#2d79f3]">{l.action}</td>
                 <td className="p-2">{l.ip ?? "local"}</td>
-                <td className="max-w-xs truncate p-2 text-[#A5B5A9]">{JSON.stringify(l.meta)}</td>
+                <td className="max-w-xs truncate p-2 text-[#6b7280]">{JSON.stringify(l.meta)}</td>
               </tr>
             ))}
           </tbody>
@@ -1543,10 +1544,10 @@ export default function AdminApp({
               setTab(t.id);
               onPick?.();
             }}
-            className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition ${
+            className={`flex w-full items-center gap-3 rounded-[10px] px-3.5 py-2.5 text-left text-sm transition ${
               active
-                ? "bg-[var(--vault-card)] font-medium text-[var(--vault-accent)]"
-                : "text-[#A5B5A9] hover:bg-white/5 hover:text-white"
+                ? "bg-white font-semibold text-[#151717] shadow-sm"
+                : "text-[#a1a1aa] hover:bg-white/10 hover:text-white"
             }`}
           >
             <Icon className="h-4 w-4 shrink-0" />
@@ -1564,11 +1565,11 @@ export default function AdminApp({
   }
 
   return (
-    <div className="min-h-screen bg-[var(--vault-bg)] text-[#F5F7F5] md:flex">
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-white/10 bg-[var(--vault-secondary)] p-4 md:flex">
-        <p className="mb-5 px-2 text-lg font-bold text-[var(--vault-accent)]">{siteName} Admin</p>
+    <div className="min-h-screen bg-[#202020] text-[#151717] md:flex">
+      <aside className="hidden w-60 shrink-0 flex-col border-r border-white/10 bg-[#151717] p-4 md:flex">
+        <p className="mb-5 px-2 text-lg font-bold text-white">{siteName} Admin</p>
         {navItems()}
-        <div className="mt-auto border-t border-white/10 pt-4 text-xs text-[#A5B5A9]">
+        <div className="mt-auto border-t border-white/10 pt-4 text-xs text-[#a1a1aa]">
           <p className="truncate font-medium text-white">{email}</p>
           <p className="capitalize">Role: {role}</p>
           <button onClick={logout} className="mt-2 inline-flex items-center gap-1.5 hover:text-white">
@@ -1578,12 +1579,12 @@ export default function AdminApp({
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-white/10 bg-[var(--vault-secondary)] px-4 py-3 md:hidden">
+        <header className="flex items-center justify-between border-b border-white/10 bg-[#151717] px-4 py-3 text-white md:hidden">
           <button onClick={() => setMobileNav(true)} className="rounded-lg border border-white/15 p-2">
             <Menu className="h-5 w-5" />
           </button>
-          <span className="font-bold text-[var(--vault-accent)]">{siteName} Admin</span>
-          <button onClick={logout} className="text-xs text-[#A5B5A9]">
+          <span className="font-bold text-white">{siteName} Admin</span>
+          <button onClick={logout} className="text-xs text-[#a1a1aa]">
             Log out
           </button>
         </header>
@@ -1591,9 +1592,9 @@ export default function AdminApp({
         {mobileNav && (
           <div className="fixed inset-0 z-50 flex md:hidden">
             <div className="fixed inset-0 bg-black/70" onClick={() => setMobileNav(false)} />
-            <div className="relative z-10 w-64 bg-[var(--vault-secondary)] p-4">
+            <div className="relative z-10 w-64 bg-[#151717] p-4 text-white">
               <div className="mb-4 flex items-center justify-between">
-                <span className="font-bold text-[var(--vault-accent)]">{siteName} Admin</span>
+                <span className="font-bold text-white">{siteName} Admin</span>
                 <button onClick={() => setMobileNav(false)}>
                   <X className="h-5 w-5" />
                 </button>
