@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Package, CheckCircle2, Bell, RefreshCw, ArrowRight, ShoppingBag } from "lucide-react";
-import RedeemCard from "./RedeemCard";
+import { Package, CheckCircle2, Bell, RefreshCw, ArrowRight } from "lucide-react";
+import type { EditorNode } from "@/lib/editor";
+import PageRenderer from "./PageRenderer";
 import InventorySection from "./InventorySection";
 
 type OverviewData = {
@@ -17,7 +18,13 @@ type OverviewData = {
 const card =
   "rounded-3xl border border-white/10 bg-gradient-to-br from-[var(--vault-card)] to-[var(--vault-secondary)] shadow-xl shadow-black/30";
 
-export default function DashboardOverview({ siteName }: { siteName: string }) {
+export default function DashboardOverview({
+  heroTree,
+  isPreview = false,
+}: {
+  heroTree: EditorNode[];
+  isPreview?: boolean;
+}) {
   const [data, setData] = useState<OverviewData | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -34,33 +41,17 @@ export default function DashboardOverview({ siteName }: { siteName: string }) {
 
   return (
     <main className="mx-auto max-w-6xl space-y-12 px-4 pb-20 sm:px-6">
-      {/* Hero + Central Redeem Card */}
-      <section className="pt-4 text-center">
-        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[var(--vault-accent)]">{siteName}</p>
-        <h1 className="mt-2 text-4xl font-bold tracking-tight sm:text-6xl">Your Key. Your Access.</h1>
-        <p className="mx-auto mt-3 max-w-xl text-sm text-[#A5B5A9] sm:text-base">
-          Redeem your activation key and access your digital products in seconds.
-        </p>
-
-        <div className="mx-auto mt-8 max-w-2xl">
-          <RedeemCard onRedeemed={() => setRefreshTick((t) => t + 1)} />
-        </div>
-
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <a
-            href="#inventory"
-            className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-[var(--vault-card)]/60 px-5 py-2.5 text-sm font-medium transition hover:bg-[var(--vault-card)]"
-          >
-            <Package className="h-4 w-4 text-[var(--vault-accent)]" /> View My Inventory
-          </a>
-          <Link
-            href="/dashboard/marketplace"
-            className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-[var(--vault-card)]/60 px-5 py-2.5 text-sm font-medium transition hover:bg-[var(--vault-card)]"
-          >
-            <ShoppingBag className="h-4 w-4 text-[var(--vault-accent)]" /> Explore Products
+      {isPreview && (
+        <div className="rounded-xl bg-[#2d79f3] px-4 py-2 text-center text-xs font-semibold text-white">
+          Preview Mode (Draft) —{" "}
+          <Link href="/admin" className="underline">
+            Return to Visual Editor
           </Link>
         </div>
-      </section>
+      )}
+
+      {/* Customizable Hero + Central Redeem Card */}
+      <PageRenderer tree={heroTree} onRedeemed={() => setRefreshTick((t) => t + 1)} />
 
       {/* Summary Stats */}
       <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">

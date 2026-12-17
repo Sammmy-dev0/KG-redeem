@@ -4,6 +4,14 @@ import { pool } from "@/lib/db";
 import { sameOrigin, clientIp } from "@/lib/auth";
 import { getAdmin, adminLogin, adminLogout, audit, type Admin } from "@/lib/admin";
 import { encrypt, formatKeyCode, randomFrom, SAFE_ALPHABET, serializePayload } from "@/lib/crypto";
+import {
+  editorTreeSchema,
+  ensureSystemPages,
+  getDefaultDashboardHeroTree,
+  getDefaultHomeTree,
+  getDefaultLegalTree,
+} from "@/lib/editor";
+import { getSiteSettings } from "@/lib/settings";
 
 const J = (d: unknown, status = 200) => NextResponse.json(d, { status });
 const uuid = z.string().uuid();
@@ -656,6 +664,125 @@ async function route(method: string, path: string, req: Request, body: Record<st
           d.maintenance_mode,
         ]
       );
+      return J({ ok: true });
+    }
+
+    case "GET editor/pages": {
+      const settings = await getSiteSettings();
+      await ensureSystemPages(settings);
+      const { rows } = await pool.query(
+        `SELECT page_key, title, slug, is_system, draft_tree, published_tree, updated_at
+           FROM site_pages
+          ORDER BY is_system DESC, page_key ASC`
+      );
+      return J({ pages: rows });
+    }
+
+    case "POST editor/create": {
+      if (admin.role !== "owner") return J({ error: "Owner role required to create pages" }, 403);
+      const d = z
+        .object({
+          title: z.string().min(1).max(80),
+          slug: z
+            .string()
+            .min(2)
+            .max(60)
+            .regex(/^[a-z0-9-]+$/, "Slug must contain lowercase letters, numbers, and hyphens only"),
+        })
+        .parse(body);
+      const pageKey = `custom-${d.slug}`;
+      const starter = getDefaultLegalTree(d.title, "Customize this section in the Visual Website Editor.");
+      await pool.query(
+        `INSERT INTO site_pages (page_key, title, slug, is_system, draft_tree, published_tree, updated_by)
+         VALUES ($1, $2, $3, false, $4::jsonb, $4::jsonb, $5)`,
+        [pageKey, d.title.trim(), `/p/${d.slug}`, JSON.stringify(starter), admin.id]
+      );
+      return J({ pageKey }, 201);
+    }
+
+    case "POST editor/save": {
+      if (admin.role !== "owner") return J({ error: "Owner role required to save editor drafts" }, 403);
+      const d = z
+        .object({
+          pageKey: z.string().min(1).max(80),
+          title: z.string().min(1).max(80).optional(),
+          tree: editorTreeSchema,
+        })
+        .parse(body);
+      const res = await pool.query(
+        `UPDATE site_pages
+            SET draft_tree = $2::jsonb,
+                title = COALESCE($3, title),
+                updated_by = $4,
+                updated_at = now()
+          WHERE page_key = $1`,
+        [d.pageKey, JSON.stringify(d.tree), d.title?.trim() ?? null, admin.id]
+      );
+      if (res.rowCount === 0) return J({ error: "Page not found" }, 404);
+      return J({ ok: true });
+    }
+
+    case "POST editor/publish": {
+      if (admin.role !== "owner") return J({ error: "Owner role required to publish pages" }, 403);
+      const d = z
+        .object({
+          pageKey: z.string().min(1).max(80),
+          title: z.string().min(1).max(80).optional(),
+          tree: editorTreeSchema.optional(),
+        })
+        .parse(body);
+      const res = d.tree
+        ? await pool.query(
+            `UPDATE site_pages
+                SET draft_tree = $2::jsonb,
+                    published_tree = $2::jsonb,
+                    title = COALESCE($3, title),
+                    updated_by = $4,
+                    updated_at = now()
+              WHERE page_key = $1`,
+            [d.pageKey, JSON.stringify(d.tree), d.title?.trim() ?? null, admin.id]
+          )
+        : await pool.query(
+            `UPDATE site_pages
+                SET published_tree = draft_tree,
+                    updated_by = $2,
+                    updated_at = now()
+              WHERE page_key = $1`,
+            [d.pageKey, admin.id]
+          );
+      if (res.rowCount === 0) return J({ error: "Page not found" }, 404);
+      return J({ ok: true });
+    }
+
+    case "POST editor/reset": {
+      if (admin.role !== "owner") return J({ error: "Owner role required to reset pages" }, 403);
+      const d = z.object({ pageKey: z.string().min(1).max(80) }).parse(body);
+      const settings = await getSiteSettings();
+      let tree = null;
+      if (d.pageKey === "home") tree = getDefaultHomeTree(settings.site_name, settings.description);
+      else if (d.pageKey === "dashboard_hero") tree = getDefaultDashboardHeroTree(settings.site_name);
+      else if (d.pageKey === "terms") tree = getDefaultLegalTree("Terms & Conditions", settings.terms_text);
+      else if (d.pageKey === "privacy") tree = getDefaultLegalTree("Privacy Policy", settings.privacy_text);
+
+      if (tree) {
+        await pool.query(
+          `UPDATE site_pages SET draft_tree = $2::jsonb, updated_by = $3, updated_at = now() WHERE page_key = $1`,
+          [d.pageKey, JSON.stringify(tree), admin.id]
+        );
+      } else {
+        await pool.query(
+          `UPDATE site_pages SET draft_tree = published_tree, updated_by = $2, updated_at = now() WHERE page_key = $1`,
+          [d.pageKey, admin.id]
+        );
+      }
+      return J({ ok: true });
+    }
+
+    case "POST editor/delete": {
+      if (admin.role !== "owner") return J({ error: "Owner role required to delete pages" }, 403);
+      const d = z.object({ pageKey: z.string().min(1).max(80) }).parse(body);
+      const res = await pool.query(`DELETE FROM site_pages WHERE page_key = $1 AND is_system = false`, [d.pageKey]);
+      if (res.rowCount === 0) return J({ error: "System pages cannot be deleted" }, 400);
       return J({ ok: true });
     }
 

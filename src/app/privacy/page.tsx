@@ -1,18 +1,28 @@
 import Link from "next/link";
+import { getAdmin } from "@/lib/admin";
+import { getDefaultLegalTree, getPageTree } from "@/lib/editor";
 import { getSiteSettings } from "@/lib/settings";
+import PageRenderer from "@/components/PageRenderer";
 
 export const dynamic = "force-dynamic";
 
-export default async function PrivacyPage() {
+export default async function PrivacyPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ preview?: string }>;
+}) {
+  const sp = await searchParams;
+  const isPreview = sp.preview === "1" && Boolean(await getAdmin());
   const s = await getSiteSettings();
+  const tree = (await getPageTree("privacy", isPreview, s)) ?? getDefaultLegalTree("Privacy Policy", s.privacy_text);
+
   return (
-    <main className="mx-auto max-w-3xl px-4 py-12">
+    <main className="mx-auto max-w-4xl px-4 py-12">
       <Link href="/" className="text-sm text-[var(--vault-accent)] hover:underline">
         &larr; Back to {s.site_name}
       </Link>
-      <div className="mt-6 rounded-3xl border border-white/10 bg-gradient-to-br from-[var(--vault-card)] to-[var(--vault-secondary)] p-8">
-        <h1 className="text-3xl font-semibold">Privacy Policy</h1>
-        <p className="mt-4 whitespace-pre-wrap text-sm leading-relaxed text-[#A5B5A9]">{s.privacy_text}</p>
+      <div className="mt-4">
+        <PageRenderer tree={tree} />
       </div>
     </main>
   );

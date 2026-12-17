@@ -1,6 +1,8 @@
 import argon2 from "argon2";
 import { pool } from "../src/lib/db";
 import { encrypt, formatRecoveryCode, hmac, newRecoveryCode, randomCode, serializePayload } from "../src/lib/crypto";
+import { ensureSystemPages } from "../src/lib/editor";
+import { getSiteSettings } from "../src/lib/settings";
 
 const DEMO_PRODUCTS = [
   {
@@ -167,6 +169,9 @@ async function main() {
       }
     }
   }
+
+  const siteSettings = await getSiteSettings();
+  await ensureSystemPages(siteSettings);
 
   console.log("=== Seed Summary ===");
   console.log("Admin (owner): admin@kamigames.local / 789789789");

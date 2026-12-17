@@ -208,3 +208,14 @@ CREATE TABLE IF NOT EXISTS site_settings (
 );
 
 INSERT INTO site_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS site_pages (
+  page_key text PRIMARY KEY,
+  title text NOT NULL,
+  slug text,
+  is_system boolean NOT NULL DEFAULT false,
+  draft_tree jsonb NOT NULL,
+  published_tree jsonb NOT NULL,
+  updated_by uuid REFERENCES admin_users,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);

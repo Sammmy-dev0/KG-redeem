@@ -15,7 +15,9 @@ import {
   Menu,
   X,
   Download,
+  Paintbrush,
 } from "lucide-react";
+import VisualEditor from "./VisualEditor";
 
 async function api(path: string, body?: unknown) {
   const r = await fetch(
@@ -1516,6 +1518,7 @@ const TABS = [
   { id: "orders", label: "Orders", icon: ReceiptText },
   { id: "support", label: "Support", icon: LifeBuoy },
   { id: "alerts", label: "Alerts", icon: Bell },
+  { id: "editor", label: "Visual Website Editor", icon: Paintbrush },
   { id: "settings", label: "Settings", icon: Settings },
 ] as const;
 
@@ -1613,6 +1616,7 @@ export default function AdminApp({
           {tab === "orders" && <OrdersAndReplacements />}
           {tab === "support" && <SupportAdmin />}
           {tab === "alerts" && <AlertsAndBroadcast />}
+          {tab === "editor" && <VisualEditor api={api} uploadImage={uploadImage} />}
           {tab === "settings" && <SettingsAndLogs />}
         </main>
       </div>

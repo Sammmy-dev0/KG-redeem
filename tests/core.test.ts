@@ -82,3 +82,42 @@ describe("auth schemas", async () => {
     ).toBe(true);
   });
 });
+
+describe("visual editor tree operations & validation", async () => {
+  const { getDefaultHomeTree, editorTreeSchema } = await import("@/lib/editor");
+  const {
+    createComponentNode,
+    duplicateNode,
+    findNode,
+    insertNode,
+    moveNodeToTarget,
+    removeNode,
+    updateNodeStyle,
+  } = await import("@/lib/editorTreeOps");
+
+  it("validates default home tree against editorTreeSchema", () => {
+    const tree = getDefaultHomeTree("Kami Games Keys", "Test desc");
+    expect(editorTreeSchema.safeParse(tree).success).toBe(true);
+  });
+
+  it("inserts, duplicates, moves, styles by breakpoint, and removes nodes cleanly", () => {
+    let tree = getDefaultHomeTree();
+    const btn = createComponentNode("button");
+    tree = insertNode(tree, btn, "home-hero-section");
+    expect(findNode(tree, btn.id)?.type).toBe("button");
+
+    tree = updateNodeStyle(tree, btn.id, "mobile", { fontSize: "12px", hidden: true });
+    expect(findNode(tree, btn.id)?.mobile).toEqual({ fontSize: "12px", hidden: true });
+
+    const dup = duplicateNode(tree, btn.id);
+    expect(dup.newId).toBeTruthy();
+    tree = dup.tree;
+
+    tree = moveNodeToTarget(tree, dup.newId!, "home-features-section", "inside");
+    const feat = findNode(tree, "home-features-section");
+    expect(feat?.children?.some((c) => c.id === dup.newId)).toBe(true);
+
+    tree = removeNode(tree, btn.id).tree;
+    expect(findNode(tree, btn.id)).toBeNull();
+  });
+});

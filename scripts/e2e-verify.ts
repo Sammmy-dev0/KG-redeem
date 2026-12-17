@@ -228,6 +228,63 @@ async function main() {
   assert.equal(backupRes.status, 200);
   assert.ok(backupRes.json.tables.products.length >= 6);
 
+  // 10. Visual Website Editor: list, create custom page, save draft, publish, render, delete
+  const edPages = await req("/api/admin/editor/pages", { cookie: adminCookie });
+  assert.equal(edPages.status, 200);
+  assert.ok(edPages.json.pages.some((p: any) => p.page_key === "home"));
+
+  const customSlug = `e2e-${suffix}`;
+  const edCreate = await req("/api/admin/editor/create", {
+    cookie: adminCookie,
+    body: { title: "E2E Custom Page", slug: customSlug },
+  });
+  assert.equal(edCreate.status, 201);
+  const customKey = edCreate.json.pageKey as string;
+
+  const customTree = [
+    {
+      id: "e2e-sec-1",
+      type: "section",
+      name: "E2E Section",
+      styles: { padding: "24px" },
+      children: [
+        {
+          id: "e2e-h1",
+          type: "heading",
+          tag: "h1",
+          name: "E2E Heading",
+          text: `Published Heading ${suffix}`,
+          styles: { fontSize: "28px", color: "#F5F7F5" },
+        },
+      ],
+    },
+  ];
+  const edSave = await req("/api/admin/editor/save", {
+    cookie: adminCookie,
+    body: { pageKey: customKey, tree: customTree },
+  });
+  assert.equal(edSave.status, 200);
+
+  const draftPreview = await req(`/p/${customSlug}?preview=1`, { cookie: adminCookie });
+  assert.equal(draftPreview.status, 200);
+  assert.ok(draftPreview.text.includes(`Published Heading ${suffix}`));
+
+  const edPub = await req("/api/admin/editor/publish", {
+    cookie: adminCookie,
+    body: { pageKey: customKey },
+  });
+  assert.equal(edPub.status, 200);
+
+  const pubPage = await req(`/p/${customSlug}`);
+  assert.equal(pubPage.status, 200);
+  assert.ok(pubPage.text.includes(`Published Heading ${suffix}`));
+
+  const edDel = await req("/api/admin/editor/delete", {
+    cookie: adminCookie,
+    body: { pageKey: customKey },
+  });
+  assert.equal(edDel.status, 200);
+
   // Cleanup temporary E2E records
   await pool.query(`DELETE FROM entitlement_transfers WHERE order_id = $1`, [orderId]);
   await pool.query(`DELETE FROM account_replacements WHERE order_id = $1`, [orderId]);
