@@ -58,7 +58,37 @@ export default async function HomePage({
           <span className="text-xl font-bold tracking-tight text-[var(--vault-accent)]">{settings.site_name}</span>
         </div>
 
-        <LandingMenu customLinks={customLinks} />
+        {/* Mobile & Tablet (< 1024px): Animated Hamburger Menu */}
+        <div className="lg:hidden">
+          <LandingMenu customLinks={customLinks} />
+        </div>
+
+        {/* PC / Desktop (>= 1024px): Original inline navigation buttons */}
+        <div className="hidden flex-wrap items-center gap-3 lg:flex">
+          {customLinks.map((c) => (
+            <Link key={c.page_key} href={c.slug} className="text-sm text-[#A5B5A9] transition hover:text-white">
+              {c.title}
+            </Link>
+          ))}
+          <Link
+            href="/admin"
+            className="rounded-xl border border-white/15 px-3.5 py-2 text-sm font-medium text-[#A5B5A9] transition hover:bg-white/5 hover:text-white"
+          >
+            Admin Panel
+          </Link>
+          <Link
+            href="/login"
+            className="rounded-xl border border-white/15 px-4 py-2 text-sm font-medium text-[#F5F7F5] transition hover:bg-white/5"
+          >
+            Log in
+          </Link>
+          <Link
+            href="/signup"
+            className="rounded-xl bg-[var(--vault-accent)] px-4 py-2 text-sm font-semibold text-[#071B10] transition hover:brightness-110"
+          >
+            Sign up
+          </Link>
+        </div>
       </header>
 
       <main>
