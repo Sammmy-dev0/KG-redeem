@@ -1,0 +1,760 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { pool } from "@/lib/db";
+import { sameOrigin, clientIp } from "@/lib/auth";
+import { getAdmin, adminLogin, adminLogout, audit, type Admin } from "@/lib/admin";
+import { encrypt, formatKeyCode, randomFrom, SAFE_ALPHABET, serializePayload } from "@/lib/crypto";
+
+const J = (d: unknown, status = 200) => NextResponse.json(d, { status });
+const uuid = z.string().uuid();
+const ids = z.object({ ids: z.array(uuid).min(1).max(5000) });
+const date = z
+  .union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)])
+  .nullish()
+  .transform((v) => v || null);
+
+const csvCell = (v: unknown) => {
+  let s = String(v ?? "");
+  if (/^[=+\-@]/.test(s)) s = "'" + s;
+  return `"${s.replace(/"/g, '""')}"`;
+};
+
+const redact = (b: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries(b ?? {}).filter(([k]) => !["payload", "csv", "password", "dataUrl", "email", "accessKey"].includes(k))
+  );
+
+const productSchema = z.object({
+  name: z.string().min(1).max(100),
+  description: z.string().max(500).nullish(),
+  category: z.string().max(50).nullish(),
+  logo_url: z
+    .union([z.literal(""), z.string().regex(/^(\/api\/assets\/[0-9a-f-]+|https?:\/\/\S+)$/).max(500)])
+    .nullish(),
+  price_cents: z.number().int().min(0).nullish(),
+  visible: z.boolean().default(true),
+  available: z.boolean().default(true),
+  daily_replacement_limit: z.number().int().min(0).max(50).default(7),
+  transferable: z.boolean().default(false),
+  transfer_rules: z.string().max(300).nullish(),
+});
+
+const KEYS_SQL = `SELECT * FROM (
+  SELECT k.id, k.code, k.product_id, p.name AS product, k.created_at, k.expires_at, k.redeemed_count, k.max_redemptions,
+    CASE WHEN k.status = 'disabled' THEN 'disabled'
+         WHEN k.redeemed_count >= k.max_redemptions THEN 'redeemed'
+         WHEN k.status = 'expired' OR k.expires_at <= now() THEN 'expired' ELSE 'active' END AS state,
+    (SELECT string_agg(u.username, ', ') FROM redemptions r JOIN users u ON u.id = r.user_id WHERE r.key_id = k.id) AS redeemed_by,
+    (SELECT max(r.created_at) FROM redemptions r WHERE r.key_id = k.id) AS redeemed_at
+  FROM redeem_keys k JOIN products p ON p.id = k.product_id) t
+  WHERE ($1::text IS NULL OR state = $1) AND ($2::uuid IS NULL OR product_id = $2) AND ($3::text IS NULL OR code LIKE $3)
+  ORDER BY created_at DESC LIMIT $4`;
+
+const keyArgs = (u: URL, limit: number) => [
+  u.searchParams.get("state") || null,
+  u.searchParams.get("product") || null,
+  u.searchParams.get("q") ? `%${u.searchParams.get("q")!.toUpperCase().replace(/[^A-Z0-9]/g, "")}%` : null,
+  limit,
+];
+
+function buildPayloadFromBody(b: {
+  payload?: string | null;
+  email?: string | null;
+  username?: string | null;
+  password?: string | null;
+  accessKey?: string | null;
+  notes?: string | null;
+}) {
+  if (b.email || b.username || b.password || b.accessKey) {
+    return serializePayload({
+      ...(b.email ? { email: b.email.trim() } : {}),
+      ...(b.username ? { username: b.username.trim() } : {}),
+      ...(b.password ? { password: b.password } : {}),
+      ...(b.accessKey ? { accessKey: b.accessKey.trim() } : {}),
+      ...(b.notes ? { notes: b.notes.trim() } : {}),
+    });
+  }
+  if (b.payload && b.payload.trim()) return serializePayload(b.payload);
+  return null;
+}
+
+async function route(method: string, path: string, req: Request, body: Record<string, unknown>, admin: Admin) {
+  const url = new URL(req.url);
+
+  switch (`${method} ${path}`) {
+    case "GET me":
+      return J({ admin });
+
+    case "GET stats": {
+      const {
+        rows: [s],
+      } = await pool.query(`SELECT
+        (SELECT count(*) FROM users)::int customers,
+        (SELECT count(*) FROM redeem_keys)::int keys_total,
+        (SELECT count(*) FROM redeem_keys WHERE status = 'active' AND redeemed_count < max_redemptions AND (expires_at IS NULL OR expires_at > now()))::int keys_available,
+        (SELECT count(*) FROM redeem_keys WHERE redeemed_count > 0)::int keys_redeemed,
+        (SELECT count(*) FROM redeem_keys WHERE redeemed_count = 0 AND (status = 'expired' OR expires_at <= now()))::int keys_expired,
+        (SELECT count(*) FROM inventory)::int stock_total,
+        (SELECT count(*) FROM inventory WHERE status = 'available' AND (expires_at IS NULL OR expires_at > now()))::int stock_available,
+        (SELECT count(*) FROM orders WHERE delivery_status = 'delivered')::int delivered,
+        (SELECT count(*) FROM redemptions WHERE created_at >= date_trunc('day', now()))::int redeemed_today,
+        (SELECT count(*) FROM support_tickets WHERE status <> 'closed')::int open_tickets`);
+
+      const { rows: recent } = await pool.query(
+        `SELECT u.username, p.name AS product, r.created_at
+           FROM redemptions r
+           JOIN users u ON u.id = r.user_id
+           JOIN orders o ON o.id = r.order_id
+           JOIN products p ON p.id = o.product_id
+          ORDER BY r.created_at DESC
+          LIMIT 10`
+      );
+      return J({ ...s, recent });
+    }
+
+    case "POST upload": {
+      const d = z.object({ dataUrl: z.string().min(10).max(2_800_000) }).parse(body);
+      const m = d.dataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+      if (!m) return J({ error: "Logo must be PNG, JPEG, or WebP." }, 400);
+      const buf = Buffer.from(m[2], "base64");
+      if (buf.length === 0 || buf.length > 2 * 1024 * 1024) return J({ error: "Logo must be under 2 MB." }, 400);
+      const {
+        rows: [asset],
+      } = await pool.query(`INSERT INTO uploaded_assets (mime_type, data) VALUES ($1, $2) RETURNING id`, [m[1], buf]);
+      return J({ url: `/api/assets/${asset.id}` }, 201);
+    }
+
+    case "GET products": {
+      const { rows } = await pool.query(
+        `SELECT p.*,
+                count(i.id) FILTER (WHERE i.status = 'available' AND (i.expires_at IS NULL OR i.expires_at > now()))::int AS stock_available,
+                count(i.id) FILTER (WHERE i.status = 'assigned')::int AS stock_assigned,
+                count(i.id)::int AS stock_total
+           FROM products p
+           LEFT JOIN inventory i ON i.product_id = p.id
+          GROUP BY p.id
+          ORDER BY p.created_at DESC`
+      );
+      return J({ products: rows });
+    }
+
+    case "POST products": {
+      const d = productSchema.parse(body);
+      const baseSlug = d.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "product";
+      const slug = `${baseSlug}-${randomFrom("0123456789abcdef", 4).toLowerCase()}`;
+      const {
+        rows: [p],
+      } = await pool.query(
+        `INSERT INTO products (slug, name, description, category, logo_url, price_cents, visible, available, daily_replacement_limit, transferable, transfer_rules)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+        [
+          slug,
+          d.name,
+          d.description || null,
+          d.category || null,
+          d.logo_url || null,
+          d.price_cents ?? null,
+          d.visible,
+          d.available,
+          d.daily_replacement_limit,
+          d.transferable,
+          d.transfer_rules || null,
+        ]
+      );
+      return J({ id: p.id }, 201);
+    }
+
+    case "POST products/update": {
+      const { id, ...rest } = productSchema.partial().extend({ id: uuid }).parse(body);
+      const sets = Object.entries(rest)
+        .filter(([, v]) => v !== undefined)
+        .map(([k, v]) => [k, v === "" ? null : v] as const);
+      if (!sets.length) return J({ error: "Nothing to update" }, 400);
+      await pool.query(
+        `UPDATE products SET ${sets.map(([k], i) => `${k} = $${i + 2}`).join(", ")} WHERE id = $1`,
+        [id, ...sets.map(([, v]) => v)]
+      );
+      return J({ ok: true });
+    }
+
+    case "POST products/delete": {
+      const { id } = z.object({ id: uuid }).parse(body);
+      await pool.query(`DELETE FROM products WHERE id = $1`, [id]);
+      return J({ ok: true });
+    }
+
+    case "GET stock": {
+      const p = url.searchParams;
+      const { rows } = await pool.query(
+        `SELECT i.id, i.product_id, pr.name AS product, i.status, i.instructions, i.notices, i.expires_at, i.created_at, u.username AS assigned_to
+           FROM inventory i
+           JOIN products pr ON pr.id = i.product_id
+           LEFT JOIN users u ON u.id = i.assigned_to
+          WHERE ($1::uuid IS NULL OR i.product_id = $1)
+            AND ($2::text IS NULL OR i.status = $2)
+            AND ($3::text IS NULL OR i.id::text ILIKE $3 || '%')
+          ORDER BY i.created_at DESC
+          LIMIT 250`,
+        [p.get("product") || null, p.get("status") || null, p.get("q")?.replace(/[^0-9a-fA-F-]/g, "") || null]
+      );
+      return J({ rows });
+    }
+
+    case "POST stock/add": {
+      const d = z
+        .object({
+          productId: uuid,
+          payload: z.string().max(2000).nullish(),
+          email: z.string().max(254).nullish(),
+          username: z.string().max(120).nullish(),
+          password: z.string().max(254).nullish(),
+          accessKey: z.string().max(500).nullish(),
+          notes: z.string().max(500).nullish(),
+          instructions: z.string().max(1000).nullish(),
+          notices: z.string().max(1000).nullish(),
+          expiresAt: date,
+        })
+        .parse(body);
+      const serialized = buildPayloadFromBody(d);
+      if (!serialized) return J({ error: "Provide credentials or a license key." }, 400);
+      await pool.query(
+        `INSERT INTO inventory (product_id, payload_enc, instructions, notices, expires_at) VALUES ($1,$2,$3,$4,$5)`,
+        [d.productId, encrypt(serialized), d.instructions || null, d.notices || null, d.expiresAt]
+      );
+      return J({ ok: true }, 201);
+    }
+
+    case "POST stock/bulk": {
+      const d = z.object({ productId: uuid, csv: z.string().max(2_000_000) }).parse(body);
+      const lines = d.csv
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (/^(payload|email|key)\b/i.test(lines[0] ?? "")) lines.shift();
+      if (!lines.length || lines.length > 5000) return J({ error: "Provide 1 to 5,000 rows" }, 400);
+      const db = await pool.connect();
+      try {
+        await db.query("BEGIN");
+        for (const l of lines) {
+          const cols = l.split(",").map((s) => s.trim());
+          // Supports either: "payload,instructions,YYYY-MM-DD" OR "email:password,instructions,YYYY-MM-DD"
+          const [payload, instr, exp, notices] = cols;
+          if (!payload || payload.length > 2000) throw new Error(`Invalid row: ${l.slice(0, 40)}`);
+          let serialized = payload;
+          if (payload.includes(":") && !payload.includes(" ") && !payload.startsWith("{")) {
+            const [em, ...pwParts] = payload.split(":");
+            if (em.includes("@") && pwParts.length > 0) {
+              serialized = serializePayload({ email: em, password: pwParts.join(":") });
+            }
+          }
+          await db.query(
+            `INSERT INTO inventory (product_id, payload_enc, instructions, notices, expires_at) VALUES ($1,$2,$3,$4,$5)`,
+            [
+              d.productId,
+              encrypt(serialized),
+              instr || null,
+              notices || null,
+              /^\d{4}-\d{2}-\d{2}$/.test(exp ?? "") ? exp : null,
+            ]
+          );
+        }
+        await db.query("COMMIT");
+      } catch (e: unknown) {
+        await db.query("ROLLBACK");
+        return J({ error: (e as Error).message }, 400);
+      } finally {
+        db.release();
+      }
+      return J({ added: lines.length }, 201);
+    }
+
+    case "POST stock/edit": {
+      const d = z
+        .object({
+          id: uuid,
+          payload: z.string().max(2000).nullish(),
+          email: z.string().max(254).nullish(),
+          password: z.string().max(254).nullish(),
+          accessKey: z.string().max(500).nullish(),
+          instructions: z.string().max(1000).nullish(),
+          notices: z.string().max(1000).nullish(),
+          expiresAt: date,
+        })
+        .parse(body);
+      const serialized = buildPayloadFromBody(d);
+      await pool.query(
+        `UPDATE inventory
+            SET payload_enc = COALESCE($2, payload_enc),
+                instructions = COALESCE($3, instructions),
+                notices = COALESCE($4, notices),
+                expires_at = COALESCE($5, expires_at)
+          WHERE id = $1`,
+        [d.id, serialized ? encrypt(serialized) : null, d.instructions ?? null, d.notices ?? null, d.expiresAt]
+      );
+      return J({ ok: true });
+    }
+
+    case "POST stock/status": {
+      const d = ids.extend({ status: z.enum(["available", "disabled", "expired"]) }).parse(body);
+      const r = await pool.query(
+        `UPDATE inventory SET status = $2 WHERE id = ANY($1) AND status IN ('available','disabled','expired')`,
+        [d.ids, d.status]
+      );
+      return J({ count: r.rowCount });
+    }
+
+    case "POST stock/delete": {
+      const d = ids.parse(body);
+      const r = await pool.query(
+        `DELETE FROM inventory i
+          WHERE i.id = ANY($1) AND i.status <> 'assigned'
+            AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.inventory_id = i.id)
+            AND NOT EXISTS (SELECT 1 FROM account_replacements a WHERE a.old_inventory_id = i.id OR a.new_inventory_id = i.id)`,
+        [d.ids]
+      );
+      return J({ count: r.rowCount });
+    }
+
+    case "POST keys/generate": {
+      const d = z
+        .object({
+          productId: uuid,
+          quantity: z.number().int().min(1).max(5000),
+          length: z.number().int().min(8).max(32).default(16),
+          prefix: z
+            .string()
+            .regex(/^[A-Za-z0-9]{0,8}$/)
+            .default("")
+            .transform((s) => s.toUpperCase()),
+          charset: z.enum(["safe", "alnum", "custom"]).default("safe"),
+          custom: z
+            .string()
+            .regex(/^[A-Za-z0-9]*$/)
+            .default("")
+            .transform((s) => [...new Set(s.toUpperCase())].join("")),
+          expiresAt: date,
+          maxRedemptions: z.number().int().min(1).max(1000).default(1),
+          status: z.enum(["active", "disabled"]).default("active"),
+        })
+        .parse(body);
+      if (d.prefix.length >= d.length) return J({ error: "Prefix must be shorter than key length" }, 400);
+      const alpha =
+        d.charset === "safe"
+          ? SAFE_ALPHABET
+          : d.charset === "alnum"
+          ? "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+          : d.custom;
+      if (alpha.length < 10) return J({ error: "Use at least 10 different characters" }, 400);
+
+      const made = new Set<string>();
+      for (let round = 0; round < 6 && made.size < d.quantity; round++) {
+        const batch = new Set<string>();
+        while (made.size + batch.size < d.quantity) {
+          batch.add(d.prefix + randomFrom(alpha, d.length - d.prefix.length));
+        }
+        const { rows } = await pool.query(
+          `INSERT INTO redeem_keys (code, product_id, status, expires_at, max_redemptions, created_by)
+           SELECT c, $2, $3, $4, $5, $6 FROM unnest($1::text[]) c
+           ON CONFLICT (code) DO NOTHING RETURNING code`,
+          [[...batch], d.productId, d.status, d.expiresAt, d.maxRedemptions, admin.id]
+        );
+        rows.forEach((r) => made.add(r.code));
+      }
+      return J({ count: made.size, codes: [...made].map(formatKeyCode) }, 201);
+    }
+
+    case "GET keys":
+      return J({ rows: (await pool.query(KEYS_SQL, keyArgs(url, 250))).rows });
+
+    case "GET keys/export": {
+      const { rows } = await pool.query(KEYS_SQL, keyArgs(url, 100000));
+      const out = [
+        ["Code", "Product", "Status", "Created", "Expires", "Redeemed by", "Redeemed at"].map(csvCell).join(","),
+      ];
+      for (const r of rows) {
+        out.push(
+          [
+            formatKeyCode(r.code),
+            r.product,
+            r.state,
+            r.created_at?.toISOString(),
+            r.expires_at?.toISOString(),
+            r.redeemed_by,
+            r.redeemed_at?.toISOString(),
+          ]
+            .map(csvCell)
+            .join(",")
+        );
+      }
+      return new NextResponse(out.join("\n"), {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="keys.csv"',
+        },
+      });
+    }
+
+    case "POST keys/status": {
+      const d = ids.extend({ status: z.enum(["active", "disabled"]) }).parse(body);
+      const r = await pool.query(`UPDATE redeem_keys SET status = $2 WHERE id = ANY($1)`, [d.ids, d.status]);
+      return J({ count: r.rowCount });
+    }
+
+    case "POST keys/delete": {
+      const r = await pool.query(`DELETE FROM redeem_keys WHERE id = ANY($1) AND redeemed_count = 0`, [
+        ids.parse(body).ids,
+      ]);
+      return J({ count: r.rowCount });
+    }
+
+    case "GET customers": {
+      const q = url.searchParams.get("q")?.trim();
+      const { rows } = await pool.query(
+        `SELECT u.id, u.username, u.email, u.status, u.created_at, u.last_login_at,
+                (SELECT count(*)::int FROM orders o WHERE o.user_id = u.id) AS orders,
+                (SELECT count(*)::int FROM account_replacements a WHERE a.user_id = u.id) AS replacements
+           FROM users u
+          WHERE $1::text IS NULL OR u.username ILIKE $1 OR u.email ILIKE $1
+          ORDER BY u.created_at DESC
+          LIMIT 200`,
+        [q ? `%${q.replace(/[%_\\]/g, "")}%` : null]
+      );
+      return J({ rows });
+    }
+
+    case "GET customers/detail": {
+      const cid = uuid.parse(url.searchParams.get("id"));
+      const {
+        rows: [customer],
+      } = await pool.query(
+        `SELECT id, username, email, status, created_at, last_login_at FROM users WHERE id = $1`,
+        [cid]
+      );
+      if (!customer) return J({ error: "Customer not found" }, 404);
+      const { rows: orders } = await pool.query(
+        `SELECT o.id, o.created_at, o.delivery_status, p.name AS product, i.status AS account_status,
+                (SELECT count(*)::int FROM account_replacements a WHERE a.order_id = o.id) AS replacements
+           FROM orders o
+           JOIN products p ON p.id = o.product_id
+           LEFT JOIN inventory i ON i.id = o.inventory_id
+          WHERE o.user_id = $1
+          ORDER BY o.created_at DESC`,
+        [cid]
+      );
+      const { rows: replacements } = await pool.query(
+        `SELECT a.id, a.created_at, a.reason, p.name AS product
+           FROM account_replacements a
+           JOIN orders o ON o.id = a.order_id
+           JOIN products p ON p.id = o.product_id
+          WHERE a.user_id = $1
+          ORDER BY a.created_at DESC`,
+        [cid]
+      );
+      return J({ customer, orders, replacements });
+    }
+
+    case "POST customers/status": {
+      const d = z.object({ id: uuid, status: z.enum(["active", "suspended"]) }).parse(body);
+      await pool.query(`UPDATE users SET status = $2 WHERE id = $1`, [d.id, d.status]);
+      if (d.status === "suspended") await pool.query(`DELETE FROM sessions WHERE user_id = $1`, [d.id]);
+      return J({ ok: true });
+    }
+
+    case "POST customers/reset-sessions": {
+      await pool.query(`DELETE FROM sessions WHERE user_id = $1`, [z.object({ id: uuid }).parse(body).id]);
+      return J({ ok: true });
+    }
+
+    case "GET orders": {
+      const { rows } = await pool.query(
+        `SELECT o.id, o.created_at, o.delivery_status, u.username, p.name AS product,
+                (SELECT k.code FROM redemptions r JOIN redeem_keys k ON k.id = r.key_id WHERE r.order_id = o.id LIMIT 1) AS key_code,
+                (SELECT count(*)::int FROM account_replacements a WHERE a.order_id = o.id) AS replacements
+           FROM orders o
+           JOIN users u ON u.id = o.user_id
+           JOIN products p ON p.id = o.product_id
+          ORDER BY o.created_at DESC
+          LIMIT 250`
+      );
+      return J({ rows });
+    }
+
+    case "GET replacements": {
+      const { rows } = await pool.query(
+        `SELECT a.id, a.order_id, a.old_inventory_id, a.new_inventory_id, a.reason, a.created_at,
+                u.username, p.name AS product
+           FROM account_replacements a
+           JOIN users u ON u.id = a.user_id
+           JOIN orders o ON o.id = a.order_id
+           JOIN products p ON p.id = o.product_id
+          ORDER BY a.created_at DESC
+          LIMIT 250`
+      );
+      return J({ rows });
+    }
+
+    case "GET support": {
+      const statusFilter = url.searchParams.get("status") || null;
+      const { rows } = await pool.query(
+        `SELECT t.id, t.subject, t.category, t.status, t.created_at, t.updated_at,
+                u.username, p.name AS product_name
+           FROM support_tickets t
+           JOIN users u ON u.id = t.user_id
+           LEFT JOIN products p ON p.id = t.product_id
+          WHERE ($1::text IS NULL OR t.status = $1)
+          ORDER BY t.updated_at DESC
+          LIMIT 200`,
+        [statusFilter]
+      );
+      return J({ rows });
+    }
+
+    case "GET support/detail": {
+      const id = uuid.parse(url.searchParams.get("id"));
+      const {
+        rows: [ticket],
+      } = await pool.query(
+        `SELECT t.*, u.username, u.email, p.name AS product_name
+           FROM support_tickets t
+           JOIN users u ON u.id = t.user_id
+           LEFT JOIN products p ON p.id = t.product_id
+          WHERE t.id = $1`,
+        [id]
+      );
+      if (!ticket) return J({ error: "Ticket not found" }, 404);
+      const { rows: messages } = await pool.query(
+        `SELECT id, sender_type, body, attachment_id, created_at
+           FROM support_messages
+          WHERE ticket_id = $1
+          ORDER BY created_at ASC`,
+        [id]
+      );
+      return J({ ticket, messages });
+    }
+
+    case "POST support/reply": {
+      const d = z.object({ id: uuid, body: z.string().min(1).max(4000), status: z.enum(["open", "pending", "closed"]).optional() }).parse(body);
+      const {
+        rows: [t],
+      } = await pool.query(`SELECT id, user_id, subject FROM support_tickets WHERE id = $1`, [d.id]);
+      if (!t) return J({ error: "Ticket not found" }, 404);
+      await pool.query(
+        `INSERT INTO support_messages (ticket_id, sender_type, sender_id, body) VALUES ($1, 'admin', $2, $3)`,
+        [d.id, admin.id, d.body.trim()]
+      );
+      await pool.query(`UPDATE support_tickets SET status = $2, updated_at = now() WHERE id = $1`, [
+        d.id,
+        d.status ?? "pending",
+      ]);
+      await pool.query(
+        `INSERT INTO notifications (audience, user_id, title, body) VALUES ('customer', $1, 'Support response received', $2)`,
+        [t.user_id, `Support replied to your ticket: ${t.subject}`]
+      );
+      return J({ ok: true });
+    }
+
+    case "POST support/update": {
+      const d = z
+        .object({
+          id: uuid,
+          status: z.enum(["open", "pending", "closed"]).optional(),
+          category: z.string().min(1).max(60).optional(),
+        })
+        .parse(body);
+      await pool.query(
+        `UPDATE support_tickets
+            SET status = COALESCE($2, status),
+                category = COALESCE($3, category),
+                updated_at = now()
+          WHERE id = $1`,
+        [d.id, d.status ?? null, d.category ?? null]
+      );
+      return J({ ok: true });
+    }
+
+    case "GET alerts":
+      return J({
+        rows: (
+          await pool.query(
+            `SELECT id, title, body, created_at FROM notifications WHERE audience = 'admin' ORDER BY created_at DESC LIMIT 80`
+          )
+        ).rows,
+      });
+
+    case "POST notifications/broadcast": {
+      const d = z
+        .object({
+          title: z.string().min(2).max(120),
+          body: z.string().min(2).max(1000),
+          username: z.string().optional(),
+        })
+        .parse(body);
+      if (d.username?.trim()) {
+        const {
+          rows: [u],
+        } = await pool.query(`SELECT id FROM users WHERE username = $1`, [d.username.trim()]);
+        if (!u) return J({ error: "Customer not found" }, 404);
+        await pool.query(
+          `INSERT INTO notifications (audience, user_id, title, body) VALUES ('customer', $1, $2, $3)`,
+          [u.id, d.title.trim(), d.body.trim()]
+        );
+      } else {
+        await pool.query(
+          `INSERT INTO notifications (audience, user_id, title, body)
+           SELECT 'customer', id, $1, $2 FROM users WHERE status = 'active'`,
+          [d.title.trim(), d.body.trim()]
+        );
+      }
+      return J({ ok: true });
+    }
+
+    case "GET settings": {
+      const { rows } = await pool.query(`SELECT * FROM site_settings WHERE id = 1`);
+      return J({ settings: rows[0] });
+    }
+
+    case "POST settings": {
+      if (admin.role !== "owner") return J({ error: "Owner role required to modify website settings" }, 403);
+      const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+      const d = z
+        .object({
+          site_name: z.string().min(1).max(80),
+          logo_url: z
+            .union([z.literal(""), z.string().regex(/^(\/api\/assets\/[0-9a-f-]+|https?:\/\/\S+)$/).max(500)])
+            .nullish(),
+          description: z.string().max(400),
+          banner_text: z.string().max(300).default(""),
+          bg_color: hex,
+          secondary_color: hex,
+          card_color: hex,
+          accent_color: hex,
+          support_email: z.string().email().max(254),
+          terms_text: z.string().max(10000),
+          privacy_text: z.string().max(10000),
+          maintenance_mode: z.boolean(),
+        })
+        .parse(body);
+      await pool.query(
+        `UPDATE site_settings
+            SET site_name = $1, logo_url = $2, description = $3, banner_text = $4,
+                bg_color = $5, secondary_color = $6, card_color = $7, accent_color = $8,
+                support_email = $9, terms_text = $10, privacy_text = $11, maintenance_mode = $12,
+                updated_at = now()
+          WHERE id = 1`,
+        [
+          d.site_name,
+          d.logo_url || null,
+          d.description,
+          d.banner_text,
+          d.bg_color,
+          d.secondary_color,
+          d.card_color,
+          d.accent_color,
+          d.support_email,
+          d.terms_text,
+          d.privacy_text,
+          d.maintenance_mode,
+        ]
+      );
+      return J({ ok: true });
+    }
+
+    case "GET audit": {
+      const { rows } = await pool.query(
+        `SELECT l.id, l.action, l.entity_type, l.entity_id, l.meta, l.ip::text AS ip, l.created_at, a.email AS admin_email
+           FROM audit_logs l
+           LEFT JOIN admin_users a ON a.id = l.admin_id
+          ORDER BY l.created_at DESC
+          LIMIT 200`
+      );
+      return J({ rows });
+    }
+
+    case "GET backup": {
+      if (admin.role !== "owner") return J({ error: "Owner role required for backups" }, 403);
+      const tables = [
+        "site_settings",
+        "products",
+        "inventory",
+        "redeem_keys",
+        "users",
+        "orders",
+        "redemptions",
+        "account_replacements",
+        "entitlement_transfers",
+        "support_tickets",
+        "support_messages",
+        "notifications",
+      ];
+      const dump: Record<string, unknown[]> = {};
+      for (const t of tables) {
+        const { rows } = await pool.query(`SELECT * FROM ${t}`);
+        dump[t] = rows.map((row) =>
+          Object.fromEntries(
+            Object.entries(row).map(([k, v]) => [k, Buffer.isBuffer(v) ? v.toString("base64") : v])
+          )
+        );
+      }
+      await audit(admin.id, "backup/export", { tables: tables.length }, clientIp(req));
+      return new NextResponse(JSON.stringify({ createdAt: new Date().toISOString(), tables: dump }, null, 2), {
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Disposition": `attachment; filename="kg-redeem-backup-${new Date().toISOString().slice(0, 10)}.json"`,
+        },
+      });
+    }
+  }
+
+  return J({ error: "Not found" }, 404);
+}
+
+async function handle(req: Request, { params }: { params: Promise<{ path: string[] }> }) {
+  const path = (await params).path.join("/");
+  const method = req.method;
+  if (method !== "GET" && !sameOrigin(req)) return J({ error: "Bad origin" }, 403);
+
+  if (method === "POST" && path === "login") {
+    const b = z
+      .object({ email: z.string().email(), password: z.string().min(1).max(128) })
+      .safeParse(await req.json().catch(() => null));
+    if (!b.success) return J({ error: "Invalid request" }, 400);
+    const r = await adminLogin(b.data.email, b.data.password, req);
+    if (r === "locked") return J({ error: "Too many failed attempts. Try again in 15 minutes." }, 429);
+    return r ? J({ ok: true }) : J({ error: "Invalid credentials" }, 401);
+  }
+
+  if (method === "POST" && path === "logout") {
+    await adminLogout();
+    return J({ ok: true });
+  }
+
+  const admin = await getAdmin();
+  if (!admin) return J({ error: "Unauthorized" }, 401);
+
+  if (method !== "GET" && admin.role === "support" && !path.startsWith("support/")) {
+    return J({ error: "Your role only permits support replies and ticket updates." }, 403);
+  }
+
+  const body = method === "GET" ? {} : await req.json().catch(() => ({}));
+
+  try {
+    const res = await route(method, path, req, body as Record<string, unknown>, admin);
+    if (method !== "GET" && res.status < 400) {
+      await audit(admin.id, path, redact(body as Record<string, unknown>), clientIp(req));
+    }
+    return res;
+  } catch (e: unknown) {
+    if (e instanceof z.ZodError) {
+      return J({ error: `${e.issues[0].path.join(".") || "Input"}: ${e.issues[0].message}` }, 400);
+    }
+    const pgErr = e as { code?: string };
+    if (pgErr?.code === "23505") return J({ error: "That already exists" }, 409);
+    if (pgErr?.code === "23503") {
+      return J({ error: "That item is referenced by existing records. Disable it instead of deleting." }, 409);
+    }
+    console.error("admin api error:", path, e);
+    return J({ error: "Server error" }, 500);
+  }
+}
+
+export { handle as GET, handle as POST };

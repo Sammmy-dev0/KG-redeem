@@ -1,18 +1,18 @@
 CREATE EXTENSION IF NOT EXISTS citext;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   username citext NOT NULL UNIQUE CHECK (username ~ '^[A-Za-z0-9_.-]{3,24}$'),
   email citext NOT NULL UNIQUE,
   password_hash text NOT NULL,
-  recovery_code_hash bytea NOT NULL UNIQUE,      -- HMAC of the 24-char code; plaintext is never stored
+  recovery_code_hash bytea NOT NULL UNIQUE,
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended')),
   created_at timestamptz NOT NULL DEFAULT now(),
   last_login_at timestamptz
 );
 
-CREATE TABLE admin_users (
+CREATE TABLE IF NOT EXISTS admin_users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email citext NOT NULL UNIQUE,
   password_hash text NOT NULL,
@@ -21,51 +21,77 @@ CREATE TABLE admin_users (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE sessions (
-  token_hash bytea PRIMARY KEY,                  -- SHA-256 of the cookie token
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash bytea PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
   expires_at timestamptz NOT NULL,
-  ip inet, user_agent text,
+  ip inet,
+  user_agent text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX ON sessions (user_id);
+CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions (user_id);
 
-CREATE TABLE login_attempts (
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  token_hash bytea PRIMARY KEY,
+  admin_id uuid NOT NULL REFERENCES admin_users ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL,
+  ip inet,
+  user_agent text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS admin_sessions_admin_id_idx ON admin_sessions (admin_id);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
   id bigserial PRIMARY KEY,
-  identifier text NOT NULL, ip inet,
+  identifier text NOT NULL,
+  ip inet,
   success boolean NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX ON login_attempts (identifier, created_at);
-CREATE INDEX ON login_attempts (ip, created_at);
+CREATE INDEX IF NOT EXISTS login_attempts_id_idx ON login_attempts (identifier, created_at);
+CREATE INDEX IF NOT EXISTS login_attempts_ip_idx ON login_attempts (ip, created_at);
 
-CREATE TABLE products (
+CREATE TABLE IF NOT EXISTS uploaded_assets (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  mime_type text NOT NULL,
+  data bytea NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS products (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   slug text NOT NULL UNIQUE,
-  name text NOT NULL, description text, category text, logo_url text,
-  price_cents int, currency text DEFAULT 'USD',
+  name text NOT NULL,
+  description text,
+  category text,
+  logo_url text,
+  price_cents int,
+  currency text DEFAULT 'USD',
   visible boolean NOT NULL DEFAULT true,
   available boolean NOT NULL DEFAULT true,
   daily_replacement_limit int NOT NULL DEFAULT 7,
   transferable boolean NOT NULL DEFAULT false,
+  transfer_rules text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE inventory (
+CREATE TABLE IF NOT EXISTS inventory (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  product_id uuid NOT NULL REFERENCES products,
-  payload_enc bytea NOT NULL,                    -- AES-256-GCM: license key / credentials
+  product_id uuid NOT NULL REFERENCES products ON DELETE CASCADE,
+  payload_enc bytea NOT NULL,
   instructions text,
+  notices text,
   status text NOT NULL DEFAULT 'available' CHECK (status IN ('available','assigned','disabled','expired')),
-  assigned_to uuid REFERENCES users, assigned_at timestamptz,
+  assigned_to uuid REFERENCES users,
+  assigned_at timestamptz,
   expires_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX ON inventory (product_id, status);
+CREATE INDEX IF NOT EXISTS inventory_product_status_idx ON inventory (product_id, status);
 
-CREATE TABLE redeem_keys (
+CREATE TABLE IF NOT EXISTS redeem_keys (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  code char(16) NOT NULL UNIQUE,                 -- stored normalized: 16 uppercase alphanumerics, no separators
+  code varchar(32) NOT NULL UNIQUE,
   product_id uuid NOT NULL REFERENCES products,
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled','expired')),
   expires_at timestamptz,
@@ -75,28 +101,28 @@ CREATE TABLE redeem_keys (
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK (redeemed_count <= max_redemptions)
 );
-CREATE INDEX ON redeem_keys (product_id, status);
+CREATE INDEX IF NOT EXISTS redeem_keys_product_status_idx ON redeem_keys (product_id, status);
 
-CREATE TABLE orders (
+CREATE TABLE IF NOT EXISTS orders (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES users,
   product_id uuid NOT NULL REFERENCES products,
-  inventory_id uuid REFERENCES inventory,        -- currently delivered item
+  inventory_id uuid REFERENCES inventory,
   delivery_status text NOT NULL DEFAULT 'delivered' CHECK (delivery_status IN ('pending','delivered','failed')),
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX ON orders (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS orders_user_created_idx ON orders (user_id, created_at DESC);
 
-CREATE TABLE redemptions (
+CREATE TABLE IF NOT EXISTS redemptions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   key_id uuid NOT NULL REFERENCES redeem_keys,
   user_id uuid NOT NULL REFERENCES users,
   order_id uuid NOT NULL REFERENCES orders,
   created_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (key_id, user_id)                       -- one user can't redeem the same key twice
+  UNIQUE (key_id, user_id)
 );
 
-CREATE TABLE account_replacements (
+CREATE TABLE IF NOT EXISTS account_replacements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id uuid NOT NULL REFERENCES orders,
   user_id uuid NOT NULL REFERENCES users,
@@ -105,30 +131,80 @@ CREATE TABLE account_replacements (
   reason text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX ON account_replacements (user_id, created_at);   -- daily-limit check
+CREATE INDEX IF NOT EXISTS account_replacements_user_created_idx ON account_replacements (user_id, created_at);
 
-CREATE TABLE support_tickets (
+CREATE TABLE IF NOT EXISTS entitlement_transfers (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id uuid NOT NULL REFERENCES orders,
+  from_user_id uuid NOT NULL REFERENCES users,
+  to_user_id uuid NOT NULL REFERENCES users,
+  note text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS entitlement_transfers_order_idx ON entitlement_transfers (order_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS support_tickets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES users,
   product_id uuid REFERENCES products,
-  subject text NOT NULL, body text NOT NULL, category text,
+  subject text NOT NULL,
+  body text NOT NULL,
+  category text,
   status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','pending','closed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS support_tickets_user_idx ON support_tickets (user_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS support_messages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ticket_id uuid NOT NULL REFERENCES support_tickets ON DELETE CASCADE,
+  sender_type text NOT NULL CHECK (sender_type IN ('customer','admin')),
+  sender_id uuid NOT NULL,
+  body text NOT NULL,
+  attachment_id uuid REFERENCES uploaded_assets,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX IF NOT EXISTS support_messages_ticket_idx ON support_messages (ticket_id, created_at ASC);
 
-CREATE TABLE notifications (
+CREATE TABLE IF NOT EXISTS notifications (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   audience text NOT NULL CHECK (audience IN ('customer','admin')),
-  user_id uuid REFERENCES users ON DELETE CASCADE,   -- null for admin-wide notices
-  title text NOT NULL, body text,
+  user_id uuid REFERENCES users ON DELETE CASCADE,
+  title text NOT NULL,
+  body text,
   read_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX IF NOT EXISTS notifications_audience_idx ON notifications (audience, user_id, created_at DESC);
 
-CREATE TABLE audit_logs (
+CREATE TABLE IF NOT EXISTS audit_logs (
   id bigserial PRIMARY KEY,
   admin_id uuid REFERENCES admin_users,
-  action text NOT NULL, entity_type text, entity_id text,
-  meta jsonb, ip inet,
+  action text NOT NULL,
+  entity_type text,
+  entity_id text,
+  meta jsonb,
+  ip inet,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX IF NOT EXISTS audit_logs_created_idx ON audit_logs (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS site_settings (
+  id int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  site_name text NOT NULL DEFAULT 'KeyVault',
+  logo_url text,
+  description text NOT NULL DEFAULT 'Authorized digital product key redemption and instant delivery.',
+  banner_text text DEFAULT '',
+  bg_color text NOT NULL DEFAULT '#071B10',
+  secondary_color text NOT NULL DEFAULT '#102719',
+  card_color text NOT NULL DEFAULT '#153522',
+  accent_color text NOT NULL DEFAULT '#65D99A',
+  support_email text NOT NULL DEFAULT 'support@example.com',
+  terms_text text NOT NULL DEFAULT 'Products delivered through this platform are subject to vendor terms and authorized distribution agreements.',
+  privacy_text text NOT NULL DEFAULT 'We store only the minimum account details required to authenticate your session and deliver your products. Credentials are encrypted at rest.',
+  maintenance_mode boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+INSERT INTO site_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;

@@ -1,0 +1,250 @@
+import assert from "node:assert/strict";
+import { pool } from "../src/lib/db";
+
+const BASE = "http://localhost:3000";
+
+function mergeCookies(existing: string, setCookies: string[]): string {
+  const map = new Map<string, string>();
+  for (const part of existing.split(";").map((s) => s.trim()).filter(Boolean)) {
+    const [k, ...v] = part.split("=");
+    map.set(k, v.join("="));
+  }
+  for (const sc of setCookies) {
+    const nv = sc.split(";")[0].trim();
+    const [k, ...v] = nv.split("=");
+    if (v.join("=") === "" || sc.toLowerCase().includes("max-age=0")) map.delete(k);
+    else map.set(k, v.join("="));
+  }
+  return [...map.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
+}
+
+async function req(path: string, opts: { method?: string; body?: unknown; cookie?: string } = {}) {
+  const headers: Record<string, string> = {
+    Origin: BASE,
+  };
+  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  if (opts.cookie) headers["Cookie"] = opts.cookie;
+
+  const res = await fetch(`${BASE}${path}`, {
+    method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"),
+    headers,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    redirect: "manual",
+  });
+  const setCookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // non-json
+  }
+  return { status: res.status, json, text, setCookies };
+}
+
+async function main() {
+  const suffix = Date.now().toString().slice(-6);
+  const userA = `e2e_a_${suffix}`;
+  const emailA = `e2e_a_${suffix}@example.com`;
+  const userB = `e2e_b_${suffix}`;
+  const emailB = `e2e_b_${suffix}@example.com`;
+  const pass = "SuperSecurePass!2026";
+
+  // 1. Public pages & settings
+  const home = await req("/");
+  assert.equal(home.status, 200);
+  const pubSettings = await req("/api/settings");
+  assert.equal(pubSettings.status, 200);
+  assert.ok(pubSettings.json.settings.site_name);
+
+  // 2. Admin login + product + stock + key generation
+  let adminCookie = "";
+  const adminLogin = await req("/api/admin/login", {
+    body: { email: "admin@keyvault.local", password: "AdminVault!2026" },
+  });
+  assert.equal(adminLogin.status, 200, "Admin login failed");
+  adminCookie = mergeCookies(adminCookie, adminLogin.setCookies);
+
+  const stats = await req("/api/admin/stats", { cookie: adminCookie });
+  assert.equal(stats.status, 200);
+  assert.ok(stats.json.customers >= 1);
+
+  const prodRes = await req("/api/admin/products", {
+    cookie: adminCookie,
+    body: {
+      name: `E2E Test Stream ${suffix}`,
+      description: "Temporary E2E product",
+      category: "Netflix",
+      price_cents: 999,
+      visible: true,
+      available: true,
+      daily_replacement_limit: 7,
+      transferable: true,
+      transfer_rules: "Allowed between active accounts",
+    },
+  });
+  assert.equal(prodRes.status, 201);
+  const productId = prodRes.json.id as string;
+
+  // Bulk upload 3 stock items
+  const bulkRes = await req("/api/admin/stock/bulk", {
+    cookie: adminCookie,
+    body: {
+      productId,
+      csv: [
+        `e2e1_${suffix}@delivery.local:PassOne!99,Sign in on web,2027-12-31`,
+        `e2e2_${suffix}@delivery.local:PassTwo!99,Sign in on web,2027-12-31`,
+        `e2e3_${suffix}@delivery.local:PassThree!99,Sign in on web,2027-12-31`,
+      ].join("\n"),
+    },
+  });
+  assert.equal(bulkRes.status, 201);
+  assert.equal(bulkRes.json.added, 3);
+
+  // Generate 1 key with custom prefix
+  const keyRes = await req("/api/admin/keys/generate", {
+    cookie: adminCookie,
+    body: {
+      productId,
+      quantity: 1,
+      length: 16,
+      prefix: "E2ET",
+      charset: "safe",
+      expiresAt: "",
+      maxRedemptions: 1,
+      status: "active",
+    },
+  });
+  assert.equal(keyRes.status, 201);
+  assert.equal(keyRes.json.count, 1);
+  const testKey = keyRes.json.codes[0] as string;
+  assert.ok(testKey.startsWith("E2ET"));
+
+  // 3. Customer A signup -> recovery code -> duplicate blocked
+  let cookieA = "";
+  const signupA = await req("/api/auth/signup", {
+    body: { username: userA, email: emailA, password: pass, confirmPassword: pass },
+  });
+  assert.equal(signupA.status, 201);
+  assert.equal(signupA.json.recoveryCode.replace(/-/g, "").length, 24);
+  const recoveryA = signupA.json.recoveryCode as string;
+  cookieA = mergeCookies(cookieA, signupA.setCookies);
+
+  const dupSignup = await req("/api/auth/signup", {
+    body: { username: userA, email: `other_${emailA}`, password: pass, confirmPassword: pass },
+  });
+  assert.equal(dupSignup.status, 409);
+
+  // Customer B signup
+  let cookieB = "";
+  const signupB = await req("/api/auth/signup", {
+    body: { username: userB, email: emailB, password: pass, confirmPassword: pass },
+  });
+  assert.equal(signupB.status, 201);
+  cookieB = mergeCookies(cookieB, signupB.setCookies);
+
+  // Test login with recovery code for Customer A
+  const loginRecA = await req("/api/auth/login", {
+    body: { method: "recovery", recoveryCode: recoveryA, remember: false },
+  });
+  assert.equal(loginRecA.status, 200);
+  assert.equal(loginRecA.json.mustResetPassword, true);
+  cookieA = mergeCookies(cookieA, loginRecA.setCookies);
+
+  // 4. Customer A redeems invalid key then valid key, then duplicate key
+  const badRedeem = await req("/api/redeem", { cookie: cookieA, body: { code: "AAAA-BBBB-CCCC-DDDD" } });
+  assert.equal(badRedeem.status, 404);
+
+  const t0 = Date.now();
+  const okRedeem = await req("/api/redeem", { cookie: cookieA, body: { code: testKey } });
+  const elapsedMs = Date.now() - t0;
+  assert.equal(okRedeem.status, 200);
+  assert.ok(elapsedMs < 2000, `Redemption took too long: ${elapsedMs}ms`);
+  const orderId = okRedeem.json.orderId as string;
+
+  const dupRedeem = await req("/api/redeem", { cookie: cookieA, body: { code: testKey } });
+  assert.equal(dupRedeem.status, 409);
+
+  // 5. Inventory list hides credentials, detail decrypts them
+  const invList = await req("/api/inventory", { cookie: cookieA });
+  assert.equal(invList.status, 200);
+  assert.equal(invList.json.items.length, 1);
+  assert.equal(invList.json.items[0].payload, undefined);
+
+  const invDetail = await req(`/api/inventory/${orderId}`, { cookie: cookieA });
+  assert.equal(invDetail.status, 200);
+  assert.ok(invDetail.json.credentials.email.includes(`@${"delivery.local"}`));
+
+  // 6. Get Different Account replacement
+  const repRes = await req(`/api/inventory/${orderId}/replace`, {
+    cookie: cookieA,
+    body: { reason: "Testing replacement flow" },
+  });
+  assert.equal(repRes.status, 200);
+  assert.equal(repRes.json.remaining, 6);
+
+  const invDetail2 = await req(`/api/inventory/${orderId}`, { cookie: cookieA });
+  assert.equal(invDetail2.status, 200);
+  assert.notEqual(invDetail2.json.credentials.email, invDetail.json.credentials.email);
+
+  // 7. Transfer entitlement from Customer A -> Customer B
+  const trRes = await req(`/api/inventory/${orderId}/transfer`, {
+    cookie: cookieA,
+    body: { recipient: userB, note: "Gift transfer" },
+  });
+  assert.equal(trRes.status, 200);
+  assert.equal(trRes.json.recipient, userB);
+
+  const invAfterA = await req("/api/inventory", { cookie: cookieA });
+  assert.equal(invAfterA.json.items.length, 0);
+  const invAfterB = await req("/api/inventory", { cookie: cookieB });
+  assert.equal(invAfterB.json.items.length, 1);
+
+  // 8. Support ticket + admin reply
+  const tktRes = await req("/api/support", {
+    cookie: cookieB,
+    body: {
+      productId,
+      category: "Product Issue",
+      subject: `E2E Ticket ${suffix}`,
+      body: "Testing support ticket flow end to end.",
+    },
+  });
+  assert.equal(tktRes.status, 201);
+  const ticketId = tktRes.json.id as string;
+
+  const adminReply = await req("/api/admin/support/reply", {
+    cookie: adminCookie,
+    body: { id: ticketId, body: "Admin tested reply.", status: "closed" },
+  });
+  assert.equal(adminReply.status, 200);
+
+  // 9. Admin audit logs & backup download
+  const auditRes = await req("/api/admin/audit", { cookie: adminCookie });
+  assert.equal(auditRes.status, 200);
+  assert.ok(auditRes.json.rows.length > 0);
+
+  const backupRes = await req("/api/admin/backup", { cookie: adminCookie });
+  assert.equal(backupRes.status, 200);
+  assert.ok(backupRes.json.tables.products.length >= 6);
+
+  // Cleanup temporary E2E records
+  await pool.query(`DELETE FROM entitlement_transfers WHERE order_id = $1`, [orderId]);
+  await pool.query(`DELETE FROM account_replacements WHERE order_id = $1`, [orderId]);
+  await pool.query(`DELETE FROM redemptions WHERE order_id = $1`, [orderId]);
+  await pool.query(`DELETE FROM orders WHERE id = $1`, [orderId]);
+  await pool.query(`DELETE FROM redeem_keys WHERE product_id = $1`, [productId]);
+  await pool.query(`DELETE FROM inventory WHERE product_id = $1`, [productId]);
+  await pool.query(`DELETE FROM support_tickets WHERE id = $1`, [ticketId]);
+  await pool.query(`DELETE FROM products WHERE id = $1`, [productId]);
+  await pool.query(`DELETE FROM users WHERE username IN ($1, $2)`, [userA, userB]);
+  await pool.query(`DELETE FROM notifications WHERE body LIKE $1 OR body LIKE $2`, [`%${suffix}%`, `%${suffix}%`]);
+  await pool.end();
+
+  console.log(`ALL E2E CHECKS PASSED (redeem latency: ${elapsedMs}ms)`);
+}
+
+main().catch((e) => {
+  console.error("E2E FAILED:", e);
+  process.exit(1);
+});
