@@ -6,6 +6,7 @@ import { getAdmin } from "@/lib/admin";
 import { getSiteSettings } from "@/lib/settings";
 import { getDefaultHomeTree, getPageTree, listCustomNavLinks } from "@/lib/editor";
 import PageRenderer from "@/components/PageRenderer";
+import LandingMenu from "@/components/LandingMenu";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +46,7 @@ export default async function HomePage({
         </div>
       )}
 
-      <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5 sm:px-6">
+      <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-5 sm:px-6">
         <div className="flex items-center gap-3">
           {settings.logo_url ? (
             <img src={settings.logo_url} alt={settings.site_name} className="h-9 w-9 rounded-xl object-cover" />
@@ -57,31 +58,7 @@ export default async function HomePage({
           <span className="text-xl font-bold tracking-tight text-[var(--vault-accent)]">{settings.site_name}</span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {customLinks.map((c) => (
-            <Link key={c.page_key} href={c.slug} className="text-sm text-[#A5B5A9] transition hover:text-white">
-              {c.title}
-            </Link>
-          ))}
-          <Link
-            href="/admin"
-            className="rounded-xl border border-white/15 px-3.5 py-2 text-sm font-medium text-[#A5B5A9] transition hover:bg-white/5 hover:text-white"
-          >
-            Admin Panel
-          </Link>
-          <Link
-            href="/login"
-            className="rounded-xl border border-white/15 px-4 py-2 text-sm font-medium text-[#F5F7F5] transition hover:bg-white/5"
-          >
-            Log in
-          </Link>
-          <Link
-            href="/signup"
-            className="rounded-xl bg-[var(--vault-accent)] px-4 py-2 text-sm font-semibold text-[#071B10] transition hover:brightness-110"
-          >
-            Sign up
-          </Link>
-        </div>
+        <LandingMenu customLinks={customLinks} />
       </header>
 
       <main>
