@@ -4,6 +4,7 @@ import { Client } from "pg";
 
 async function ensureDatabase(dbUrl: string) {
   const url = new URL(dbUrl);
+  if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") return;
   const targetDb = url.pathname.replace(/^\//, "");
   if (!targetDb) return;
 
@@ -27,7 +28,7 @@ async function ensureDatabase(dbUrl: string) {
 }
 
 async function main() {
-  const dbUrl = process.env.DATABASE_URL;
+  const dbUrl = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
   if (!dbUrl) throw new Error("DATABASE_URL is not set");
 
   await ensureDatabase(dbUrl);
