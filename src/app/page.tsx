@@ -89,55 +89,57 @@ export default async function HomePage({
               {/* Tilted Dark UI Graphic Backdrop (in background on both Mobile & Desktop) */}
               <div
                 aria-hidden="true"
-                className="hero-stage pointer-events-none absolute inset-0 overflow-hidden opacity-80 sm:opacity-85"
+                className="hero-stage pointer-events-none absolute inset-0 overflow-hidden opacity-85 sm:opacity-100"
               >
-                <div className="hero-tilt-ui absolute -right-28 top-12 w-[460px] max-w-none select-none sm:-right-12 sm:top-4 sm:w-[760px] lg:right-4 lg:top-0 lg:w-[880px]">
-                  <div className="mb-4 ml-12 flex w-fit items-center gap-4 rounded-2xl border border-white/15 bg-[#121216]/95 px-4 py-2.5 text-xs font-medium text-zinc-300 shadow-2xl sm:mb-6 sm:ml-28 sm:gap-6 sm:px-6 sm:py-3.5 sm:text-sm">
-                    <span className="flex items-center gap-1.5 text-white">
-                      <span className="flex h-5 w-5 items-center justify-center rounded-md bg-white/15 text-[10px] sm:h-6 sm:w-6 sm:text-xs">
-                        ▶
+                <div className="relative mx-auto h-full max-w-6xl">
+                  <div className="hero-tilt-ui absolute -right-28 top-12 w-[460px] max-w-none select-none sm:left-[38%] sm:right-auto sm:top-6 sm:w-[760px] lg:left-[40%] lg:top-4 lg:w-[860px]">
+                    <div className="mb-4 ml-12 flex w-fit items-center gap-4 rounded-2xl border border-white/25 bg-[#1b1b24]/95 px-4 py-2.5 text-xs font-medium text-zinc-200 shadow-2xl sm:mb-6 sm:ml-24 sm:gap-7 sm:px-7 sm:py-4 sm:text-base">
+                      <span className="flex items-center gap-2 text-white">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-md bg-white/20 text-[10px] sm:h-7 sm:w-7 sm:text-xs">
+                          ▶
+                        </span>
+                        Redeem
                       </span>
-                      Redeem
-                    </span>
-                    <span className="flex items-center gap-1.5 text-zinc-400">
-                      <span className="flex h-5 w-5 items-center justify-center rounded-md bg-white/10 text-[10px] sm:h-6 sm:w-6 sm:text-xs">
-                        ⊞
+                      <span className="flex items-center gap-2 text-zinc-300">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-md bg-white/15 text-[10px] sm:h-7 sm:w-7 sm:text-xs">
+                          ⊞
+                        </span>
+                        Inventory
                       </span>
-                      Inventory
-                    </span>
-                    <span className="flex items-center gap-1.5 text-zinc-400">
-                      <span className="flex h-5 w-5 items-center justify-center rounded-md bg-white/10 text-[10px] sm:h-6 sm:w-6 sm:text-xs">
-                        ◈
+                      <span className="flex items-center gap-2 text-zinc-300">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-md bg-white/15 text-[10px] sm:h-7 sm:w-7 sm:text-xs">
+                          ◈
+                        </span>
+                        Delivery
                       </span>
-                      Delivery
-                    </span>
-                  </div>
-
-                  <div className="ml-8 rounded-3xl border border-white/15 bg-gradient-to-br from-[#16161b]/95 to-[#0c0c10]/95 p-4 shadow-2xl sm:ml-12 sm:p-6">
-                    <div className="inline-flex rounded-xl border border-white/10 bg-black/50 p-1 text-xs sm:text-sm">
-                      <span className="rounded-lg bg-white/15 px-3.5 py-1.5 font-medium text-white shadow sm:px-5 sm:py-2">
-                        Deliverables
-                      </span>
-                      <span className="px-3.5 py-1.5 text-zinc-500 sm:px-5 sm:py-2">Inventory</span>
                     </div>
 
-                    <div className="mt-4 grid grid-cols-2 gap-3 sm:mt-6 sm:gap-4">
-                      <div className="rounded-2xl border border-white/10 bg-black/45 p-3 sm:p-4">
-                        <p className="text-[11px] text-zinc-500 sm:text-xs">Activation Key</p>
-                        <p className="mt-1 truncate font-mono text-[11px] tracking-wider text-zinc-200 sm:mt-1.5 sm:text-sm sm:tracking-widest">
-                          XXXX-XXXX-XXXX-XXXX
-                        </p>
+                    <div className="ml-8 rounded-3xl border border-white/25 bg-gradient-to-br from-[#1f1f29]/95 to-[#111117]/95 p-4 shadow-2xl sm:ml-10 sm:p-7">
+                      <div className="inline-flex rounded-xl border border-white/15 bg-black/55 p-1 text-xs sm:text-base">
+                        <span className="rounded-lg bg-white/20 px-3.5 py-1.5 font-medium text-white shadow sm:px-6 sm:py-2.5">
+                          Deliverables
+                        </span>
+                        <span className="px-3.5 py-1.5 text-zinc-400 sm:px-6 sm:py-2.5">Inventory</span>
                       </div>
-                      <div className="rounded-2xl border border-white/10 bg-black/45 p-3 sm:p-4">
-                        <p className="text-[11px] text-zinc-500 sm:text-xs">Instant Delivery</p>
-                        <p className="mt-1 text-xs font-medium text-emerald-400 sm:mt-1.5 sm:text-sm">
-                          ● Active · 1.2s
-                        </p>
-                      </div>
-                    </div>
 
-                    <div className="mt-3 hidden rounded-2xl border border-white/10 bg-black/35 p-4 text-xs text-zinc-500 sm:block">
-                      Encrypted Access Credentials · Self-Service Replacement Ready
+                      <div className="mt-4 grid grid-cols-2 gap-3 sm:mt-6 sm:gap-4">
+                        <div className="rounded-2xl border border-white/15 bg-black/50 p-3 sm:p-5">
+                          <p className="text-[11px] text-zinc-400 sm:text-xs">Activation Key</p>
+                          <p className="mt-1 truncate font-mono text-[11px] tracking-wider text-zinc-100 sm:mt-2 sm:text-base sm:tracking-widest">
+                            XXXX-XXXX-XXXX-XXXX
+                          </p>
+                        </div>
+                        <div className="rounded-2xl border border-white/15 bg-black/50 p-3 sm:p-5">
+                          <p className="text-[11px] text-zinc-400 sm:text-xs">Instant Delivery</p>
+                          <p className="mt-1 text-xs font-medium text-emerald-400 sm:mt-2 sm:text-base">
+                            ● Active · 1.2s
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 hidden rounded-2xl border border-white/15 bg-black/45 p-4 text-sm text-zinc-400 sm:block">
+                        Encrypted Access Credentials · Self-Service Replacement Ready
+                      </div>
                     </div>
                   </div>
                 </div>
