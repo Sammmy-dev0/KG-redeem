@@ -1,10 +1,18 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Package, CheckCircle2, Bell, RefreshCw, ArrowRight } from "lucide-react";
+import { Activity, Package, CheckCircle2, Bell, RefreshCw, ArrowRight } from "lucide-react";
 import type { EditorNode } from "@/lib/editor";
 import PageRenderer from "./PageRenderer";
-import InventorySection from "./InventorySection";
+
+type OverviewAccount = {
+  product_id: string;
+  name: string;
+  category: string | null;
+  logo_url: string | null;
+  count: number;
+  active_count: number;
+};
 
 type OverviewData = {
   totalRedeemed: number;
@@ -13,6 +21,7 @@ type OverviewData = {
   remainingChanges: number;
   dailyLimit: number;
   recentTransactions: { id: string; created_at: string; delivery_status: string; product_name: string }[];
+  accounts?: OverviewAccount[];
 };
 
 const card =
@@ -104,8 +113,93 @@ export default function DashboardOverview({
         )}
       </section>
 
-      {/* My Inventory */}
-      <InventorySection refreshSignal={refreshTick} />
+      {/* Your accounts */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2.5 text-xl font-bold tracking-tight text-white">
+            <Activity className="h-5 w-5 text-[var(--vault-accent)]" />
+            Your accounts
+          </h2>
+          <Link
+            href="/dashboard/inventory"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#A5B5A9] transition hover:text-[var(--vault-accent)]"
+          >
+            view all <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        {data === null ? (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-44 animate-pulse rounded-2xl border border-white/10 bg-[var(--vault-card)]/60" />
+            ))}
+          </div>
+        ) : !data.accounts?.length ? (
+          <div className={`${card} p-8 text-center text-sm text-[#A5B5A9]`}>
+            No accounts yet. Redeem a key above to unlock instant access.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {data.accounts.map((acc) => {
+              const active = acc.active_count > 0;
+              return (
+                <Link
+                  key={acc.product_id}
+                  href="/dashboard/inventory"
+                  className={`${card} group relative flex flex-col justify-between overflow-hidden rounded-2xl p-5 transition duration-200 hover:-translate-y-0.5 hover:border-[var(--vault-accent)]/45`}
+                >
+                  {/* Subtle top accent highlight */}
+                  <span
+                    className="pointer-events-none absolute inset-x-0 top-0 h-[2px] opacity-80 transition group-hover:opacity-100"
+                    style={{
+                      background: "linear-gradient(90deg, transparent, var(--vault-accent), transparent)",
+                    }}
+                  />
+
+                  {/* Top Row: Framed Icon + Count Pill */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-white/15 bg-[var(--vault-bg)] p-1.5">
+                      {acc.logo_url ? (
+                        <img src={acc.logo_url} alt="" className="h-full w-full rounded-lg object-cover" />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center rounded-lg bg-[var(--vault-accent)]/15 text-sm font-extrabold text-[var(--vault-accent)]">
+                          {acc.name[0]}
+                        </div>
+                      )}
+                    </div>
+                    <span className="rounded-full bg-[var(--vault-accent)]/15 px-2.5 py-0.5 text-xs font-semibold text-[var(--vault-accent)]">
+                      ×{acc.count}
+                    </span>
+                  </div>
+
+                  {/* Middle Row: Product Title + Dot Indicator */}
+                  <div className="mt-4">
+                    <h3 className="truncate text-base font-bold text-white transition group-hover:text-[var(--vault-accent)]">
+                      {acc.name}
+                    </h3>
+                    <p className="mt-1 flex items-center gap-1.5 text-xs text-[#A5B5A9]">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          active ? "bg-[var(--vault-accent)]" : "bg-[#A5B5A9]/60"
+                        }`}
+                      />
+                      <span>{acc.category || (active ? "active" : "inactive")}</span>
+                    </p>
+                  </div>
+
+                  {/* Bottom Hairline + VIEW Footer */}
+                  <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs">
+                    <span className="font-medium uppercase tracking-[0.14em] text-[#A5B5A9] transition group-hover:text-white">
+                      VIEW
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 text-[var(--vault-accent)] transition-transform group-hover:translate-x-1" />
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </main>
   );
 }

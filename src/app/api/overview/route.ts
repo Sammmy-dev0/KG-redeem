@@ -27,6 +27,22 @@ export async function GET() {
     [user.id]
   );
 
+  const { rows: accounts } = await pool.query(
+    `SELECT p.id AS product_id,
+            p.name,
+            p.category,
+            p.logo_url,
+            count(o.id)::int AS count,
+            count(*) FILTER (WHERE i.status = 'assigned')::int AS active_count
+       FROM orders o
+       JOIN products p ON p.id = o.product_id
+       LEFT JOIN inventory i ON i.id = o.inventory_id
+      WHERE o.user_id = $1
+      GROUP BY p.id, p.name, p.category, p.logo_url
+      ORDER BY max(o.created_at) DESC`,
+    [user.id]
+  );
+
   const remainingChanges = await replacementsLeft(user.id);
 
   return NextResponse.json(
@@ -37,6 +53,7 @@ export async function GET() {
       remainingChanges,
       dailyLimit: DAILY_LIMIT,
       recentTransactions,
+      accounts,
     },
     { headers: { "Cache-Control": "no-store" } }
   );
