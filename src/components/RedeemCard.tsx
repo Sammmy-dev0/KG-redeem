@@ -88,7 +88,7 @@ export default function RedeemCard({
             <input
               aria-label="Redeem key"
               value={code}
-              placeholder="N3TLF4-ON3M0-2346 or XXXX-XXXX-XXXX-XXXX"
+              placeholder="XXXX-XXXX-XXXX-XXXX"
               spellCheck={false}
               autoComplete="off"
               onChange={(e) => {
