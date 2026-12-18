@@ -128,7 +128,9 @@ export default function RedeemCard({
                 ? "16-character key format verified"
                 : valid
                 ? `${clean.length} characters (ready)`
-                : `${clean.length}/16 alphanumeric characters`}
+                : clean.length > 0
+                ? `${clean.length}/16 — Enter your 16-digit code`
+                : "Enter your 16-digit code"}
             </p>
           </div>
 
