@@ -251,7 +251,21 @@ body {
 
 @media (min-width: 640px) {
   .hero-tilt-ui {
-    transform: rotate(-13deg) skewX(6deg) scale(1.06);
+    transform: rotate(-13deg) skewX(6deg) scale(1.04);
+    -webkit-mask-image: radial-gradient(
+      ellipse 64% 62% at 34% 38%,
+      rgba(0, 0, 0, 0.95) 14%,
+      rgba(0, 0, 0, 0.45) 48%,
+      rgba(0, 0, 0, 0.08) 74%,
+      transparent 88%
+    );
+    mask-image: radial-gradient(
+      ellipse 64% 62% at 34% 38%,
+      rgba(0, 0, 0, 0.95) 14%,
+      rgba(0, 0, 0, 0.45) 48%,
+      rgba(0, 0, 0, 0.08) 74%,
+      transparent 88%
+    );
   }
 }
 
@@ -264,15 +278,7 @@ body {
 @media (min-width: 640px) {
   .hero-vignette {
     background:
-      linear-gradient(180deg, #040406 0%, transparent 14%, transparent 72%, #040406 100%),
-      linear-gradient(
-        90deg,
-        #040406 0%,
-        rgba(4, 4, 6, 0.92) 28%,
-        rgba(4, 4, 6, 0.45) 45%,
-        transparent 62%,
-        transparent 92%,
-        #040406 100%
-      );
+      linear-gradient(180deg, #040406 0%, transparent 15%, rgba(4, 4, 6, 0.35) 68%, #040406 100%),
+      linear-gradient(90deg, #040406 0%, rgba(4, 4, 6, 0.92) 26%, rgba(4, 4, 6, 0.45) 42%, transparent 58%);
   }
 }

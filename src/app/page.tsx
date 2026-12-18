@@ -92,7 +92,7 @@ export default async function HomePage({
                 className="hero-stage pointer-events-none absolute inset-0 overflow-hidden opacity-85 sm:opacity-100"
               >
                 <div className="relative mx-auto h-full max-w-6xl">
-                  <div className="hero-tilt-ui absolute -right-28 top-12 w-[460px] max-w-none select-none sm:left-[38%] sm:right-auto sm:top-6 sm:w-[760px] lg:left-[40%] lg:top-4 lg:w-[860px]">
+                  <div className="hero-tilt-ui absolute -right-28 top-16 w-[460px] max-w-none select-none sm:left-[38%] sm:right-auto sm:top-20 sm:w-[780px] lg:left-[40%] lg:top-24 lg:w-[860px]">
                     <div className="mb-4 ml-12 flex w-fit items-center gap-4 rounded-2xl border border-white/25 bg-[#1b1b24]/95 px-4 py-2.5 text-xs font-medium text-zinc-200 shadow-2xl sm:mb-6 sm:ml-24 sm:gap-7 sm:px-7 sm:py-4 sm:text-base">
                       <span className="flex items-center gap-2 text-white">
                         <span className="flex h-5 w-5 items-center justify-center rounded-md bg-white/20 text-[10px] sm:h-7 sm:w-7 sm:text-xs">
@@ -164,7 +164,9 @@ export default async function HomePage({
                   </h1>
 
                   <p className="max-w-md text-sm leading-relaxed text-zinc-400 sm:text-lg">
-                    Redeem your activation key and access your digital products in seconds.
+                    Redeem your activation key and
+                    <br />
+                    access products in seconds.
                   </p>
 
                   <div className="flex flex-wrap items-center gap-3 pt-1">
