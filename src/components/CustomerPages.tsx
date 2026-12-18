@@ -92,7 +92,7 @@ export function Marketplace() {
                     p.in_stock ? "bg-[var(--vault-accent)]/15 text-[var(--vault-accent)]" : "bg-red-500/15 text-red-300"
                   }`}
                 >
-                  {p.in_stock ? `In stock (${p.stock_count})` : "Out of stock"}
+                  {p.in_stock ? "In stock" : "Out of stock"}
                 </span>
                 {p.price_cents != null && (
                   <span className="font-medium text-white">
