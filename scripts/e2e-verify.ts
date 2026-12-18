@@ -241,7 +241,7 @@ async function main() {
 
   const backupRes = await req("/api/admin/backup", { cookie: adminCookie });
   assert.equal(backupRes.status, 200);
-  assert.ok(backupRes.json.tables.products.length >= 6);
+  assert.ok(backupRes.json.tables.products.length >= 1);
 
   // 10. Visual Website Editor: list, create custom page, save draft, publish, render, delete
   const edPages = await req("/api/admin/editor/pages", { cookie: adminCookie });

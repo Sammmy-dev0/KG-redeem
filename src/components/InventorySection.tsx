@@ -1,15 +1,13 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Copy,
   Check,
+  Copy,
   RefreshCw,
   Send,
-  X,
   ShieldCheck,
-  AlertTriangle,
-  Info,
 } from "lucide-react";
 
 type Item = {
@@ -24,6 +22,7 @@ type Item = {
   expires_at: string | null;
   transferable: boolean;
   transfer_rules: string | null;
+  redeemed_key?: string | null;
 };
 
 type RevealData = {
@@ -51,31 +50,65 @@ type RevealData = {
 
 const card =
   "rounded-3xl border border-white/10 bg-gradient-to-br from-[var(--vault-card)] to-[var(--vault-secondary)] shadow-xl shadow-black/30";
+
 const ACCOUNT_LABELS: Record<string, string> = {
-  assigned: "Active",
-  disabled: "Disabled",
-  expired: "Expired",
+  assigned: "ACTIVE",
+  disabled: "DISABLED",
+  expired: "EXPIRED",
 };
+
+/** Combine structured or raw credentials cleanly into one inline deliverable string. */
+function formatInlineDeliverable(reveal: RevealData): string {
+  const c = reveal.credentials;
+  if (c.raw && c.raw.trim()) return c.raw.trim();
+
+  const auth =
+    c.email && c.password
+      ? `${c.email}:${c.password}`
+      : c.username && c.password
+      ? `${c.username}:${c.password}`
+      : [c.email, c.username, c.password].filter(Boolean).join(":");
+
+  const parts = [auth, c.accessKey, c.notes].filter(
+    (part): part is string => Boolean(part && part.trim())
+  );
+  return parts.length ? parts.join(" | ") : reveal.payload;
+}
 
 export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?: number }) {
   const router = useRouter();
   const [items, setItems] = useState<Item[] | null>(null);
+  const [details, setDetails] = useState<Record<string, { reveal?: RevealData; err?: string }>>({});
   const [remaining, setRemaining] = useState<number>(7);
   const [dailyLimit, setDailyLimit] = useState<number>(7);
-  const [openItemData, setOpenItemData] = useState<{
-    item: Item;
-    reveal?: RevealData;
-    err?: string;
-    note?: string;
-    noteErr?: boolean;
-  } | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string>("");
-  const [replaceReason, setReplaceReason] = useState("");
-  const [replacing, setReplacing] = useState(false);
-  const [showTransfer, setShowTransfer] = useState(false);
-  const [transferRecipient, setTransferRecipient] = useState("");
-  const [transferNote, setTransferNote] = useState("");
-  const [transferring, setTransferring] = useState(false);
+  const [filterStatus, setFilterStatus] = useState<"all" | "active">("all");
+  const [copiedId, setCopiedId] = useState<string>("");
+
+  // Per-item action UI state
+  const [confirmReplaceId, setConfirmReplaceId] = useState<string | null>(null);
+  const [replaceReason, setReplaceReason] = useState<Record<string, string>>({});
+  const [replacingId, setReplacingId] = useState<string | null>(null);
+  const [transferOpenId, setTransferOpenId] = useState<string | null>(null);
+  const [transferRecipient, setTransferRecipient] = useState<Record<string, string>>({});
+  const [transferNote, setTransferNote] = useState<Record<string, string>>({});
+  const [transferringId, setTransferringId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<Record<string, { msg: string; err?: boolean }>>({});
+
+  const fetchDetail = useCallback(async (orderId: string) => {
+    try {
+      const r = await fetch(`/api/inventory/${orderId}`, { cache: "no-store" });
+      const d = await r.json().catch(() => ({}));
+      setDetails((prev) => ({
+        ...prev,
+        [orderId]: r.ok ? { reveal: d } : { err: d.error ?? "Could not load credentials." },
+      }));
+    } catch {
+      setDetails((prev) => ({
+        ...prev,
+        [orderId]: { err: "Could not load credentials." },
+      }));
+    }
+  }, []);
 
   const load = useCallback(async () => {
     const r = await fetch("/api/inventory", { cache: "no-store" });
@@ -84,331 +117,378 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
       return;
     }
     const d = await r.json().catch(() => ({}));
-    setItems(d.items ?? []);
+    const list: Item[] = d.items ?? [];
+    setItems(list);
     if (typeof d.remainingChanges === "number") setRemaining(d.remainingChanges);
     if (typeof d.dailyLimit === "number") setDailyLimit(d.dailyLimit);
-  }, [router]);
+
+    await Promise.all(list.map((it) => fetchDetail(it.id)));
+  }, [router, fetchDetail]);
 
   useEffect(() => {
     load();
   }, [load, refreshSignal]);
 
-  async function openModal(item: Item) {
-    setOpenItemData({ item });
-    setCopiedKey("");
-    setShowTransfer(false);
-    setReplaceReason("");
-    setTransferRecipient("");
-    setTransferNote("");
-
-    const r = await fetch(`/api/inventory/${item.id}`, { cache: "no-store" });
-    const d = await r.json().catch(() => ({}));
-    setOpenItemData({
-      item,
-      ...(r.ok ? { reveal: d } : { err: d.error ?? "Could not load credentials." }),
-    });
-  }
-
   async function copyVal(key: string, val: string) {
-    await navigator.clipboard.writeText(val).catch(() => {});
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(""), 1800);
+    await navigator.clipboard?.writeText(val).catch(() => {});
+    setCopiedId(key);
+    setTimeout(() => {
+      setCopiedId((cur) => (cur === key ? "" : cur));
+    }, 1600);
   }
 
-  async function handleReplace() {
-    if (!openItemData || replacing) return;
-    if (!confirm("Request a different account from available stock? Your current account will be retired.")) return;
-
-    setReplacing(true);
-    const r = await fetch(`/api/inventory/${openItemData.item.id}/replace`, {
+  async function handleReplace(orderId: string) {
+    if (replacingId) return;
+    setReplacingId(orderId);
+    const reason = replaceReason[orderId]?.trim() || undefined;
+    const r = await fetch(`/api/inventory/${orderId}/replace`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason: replaceReason.trim() || undefined }),
+      body: JSON.stringify({ reason }),
     });
     const d = await r.json().catch(() => ({}));
-    setReplacing(false);
+    setReplacingId(null);
+    setConfirmReplaceId(null);
 
     if (!r.ok) {
-      setOpenItemData({ ...openItemData, note: d.error ?? "Could not replace account.", noteErr: true });
+      setFeedback((prev) => ({
+        ...prev,
+        [orderId]: { msg: d.error ?? "Could not replace account.", err: true },
+      }));
       return;
     }
 
-    await openModal(openItemData.item);
-    setOpenItemData((prev) =>
-      prev ? { ...prev, note: `Replacement delivered! ${d.remaining} daily change(s) remaining.` } : null
-    );
-    load();
+    setReplaceReason((prev) => ({ ...prev, [orderId]: "" }));
+    setFeedback((prev) => ({
+      ...prev,
+      [orderId]: { msg: `New account delivered (${d.remaining} change(s) left today).` },
+    }));
+    await load();
   }
 
-  async function handleTransfer(e: React.FormEvent) {
+  async function handleTransfer(e: React.FormEvent, orderId: string) {
     e.preventDefault();
-    if (!openItemData || transferring) return;
-    if (!confirm(`Transfer ${openItemData.item.name} to "${transferRecipient}"? You will lose access to this item.`)) {
-      return;
-    }
+    if (transferringId) return;
+    const recipient = transferRecipient[orderId]?.trim();
+    if (!recipient) return;
 
-    setTransferring(true);
-    const r = await fetch(`/api/inventory/${openItemData.item.id}/transfer`, {
+    setTransferringId(orderId);
+    const r = await fetch(`/api/inventory/${orderId}/transfer`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ recipient: transferRecipient, note: transferNote || undefined }),
+      body: JSON.stringify({
+        recipient,
+        note: transferNote[orderId]?.trim() || undefined,
+      }),
     });
     const d = await r.json().catch(() => ({}));
-    setTransferring(false);
+    setTransferringId(null);
 
     if (!r.ok) {
-      setOpenItemData({ ...openItemData, note: d.error ?? "Transfer failed.", noteErr: true });
+      setFeedback((prev) => ({
+        ...prev,
+        [orderId]: { msg: d.error ?? "Transfer failed.", err: true },
+      }));
       return;
     }
 
-    setOpenItemData(null);
-    load();
+    setTransferOpenId(null);
+    await load();
   }
 
-  const credRow = (label: string, key: string, value?: string) => {
-    if (!value) return null;
-    return (
-      <div className="rounded-xl border border-white/10 bg-[var(--vault-bg)] p-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-[#A5B5A9]">{label}</span>
-          <button
-            type="button"
-            onClick={() => copyVal(key, value)}
-            className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2.5 py-1 text-xs hover:bg-white/5"
-          >
-            {copiedKey === key ? <Check className="h-3.5 w-3.5 text-[var(--vault-accent)]" /> : <Copy className="h-3.5 w-3.5" />}
-            {copiedKey === key ? "Copied" : "Copy"}
-          </button>
-        </div>
-        <p className="mt-1 select-all break-all font-mono text-sm text-white">{value}</p>
-      </div>
-    );
-  };
+  const visibleItems = useMemo(() => {
+    if (!items) return null;
+    if (filterStatus === "active") {
+      return items.filter((it) => (it.account_status ?? "assigned") === "assigned");
+    }
+    return items;
+  }, [items, filterStatus]);
 
   return (
-    <section id="inventory" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-2xl font-semibold">My Inventory</h2>
-        <span className="rounded-full border border-white/10 bg-[var(--vault-card)] px-3.5 py-1 text-xs text-[#A5B5A9]">
-          Daily account changes available: <strong className="text-[var(--vault-accent)]">{remaining}/{dailyLimit}</strong>
-        </span>
+    <section id="inventory" className="space-y-5">
+      {/* Header & Daily Changes Pill + Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--vault-accent)]">
+            My Inventory
+          </p>
+          <h2 className="mt-1 text-2xl font-bold tracking-tight text-white">Your Delivered Products</h2>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="rounded-full border border-white/10 bg-[var(--vault-card)] px-3.5 py-1.5 text-xs text-[#A5B5A9]">
+            Daily account changes:{" "}
+            <strong className="text-[var(--vault-accent)]">
+              {remaining}/{dailyLimit}
+            </strong>
+          </span>
+          <select
+            aria-label="Filter inventory"
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value as "all" | "active")}
+            className="rounded-xl border border-white/10 bg-[var(--vault-card)] px-3 py-1.5 text-xs text-white outline-none focus:border-[var(--vault-accent)]"
+          >
+            <option value="all">All Products</option>
+            <option value="active">Active Only</option>
+          </select>
+        </div>
       </div>
 
-      {items === null ? (
-        <div className="grid gap-4 sm:grid-cols-2">
+      {/* Inventory Cards (Always Expanded Open View) */}
+      {visibleItems === null ? (
+        <div className="space-y-4">
           {[0, 1].map((i) => (
-            <div key={i} className="h-40 animate-pulse rounded-3xl bg-[var(--vault-card)]/60" />
+            <div key={i} className="h-52 animate-pulse rounded-3xl bg-[var(--vault-card)]/60" />
           ))}
         </div>
-      ) : items.length === 0 ? (
-        <div className={`${card} p-8 text-center text-[#A5B5A9]`}>
+      ) : visibleItems.length === 0 ? (
+        <div className={`${card} p-8 text-center text-sm text-[#A5B5A9]`}>
           No products in your inventory yet. Redeem a key to unlock instant access.
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {items.map((it) => (
-            <button
-              key={it.id}
-              onClick={() => openModal(it)}
-              className={`${card} p-5 text-left transition hover:-translate-y-0.5 hover:border-[var(--vault-accent)]/50`}
-            >
-              <div className="flex items-center gap-4">
-                {it.logo_url ? (
-                  <img src={it.logo_url} alt="" className="h-12 w-12 rounded-xl object-cover" />
-                ) : (
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[var(--vault-accent)]/15 text-xl font-bold text-[var(--vault-accent)]">
-                    {it.name[0]}
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold text-white">{it.name}</p>
-                  <p className="truncate text-sm text-[#A5B5A9]">{it.description}</p>
-                </div>
-              </div>
-              <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
-                <span className="rounded-full bg-[var(--vault-accent)]/15 px-2.5 py-1 capitalize text-[var(--vault-accent)]">
-                  {it.delivery_status}
-                </span>
-                <span className="rounded-full bg-white/10 px-2.5 py-1">
-                  {ACCOUNT_LABELS[it.account_status ?? ""] ?? "Active"}
-                </span>
-                <span className="rounded-full bg-white/5 px-2.5 py-1 text-[#A5B5A9]">
-                  {remaining} changes left
-                </span>
-                <span className="ml-auto text-[#A5B5A9]">
-                  Redeemed {new Date(it.created_at).toLocaleDateString()}
-                </span>
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
+        <div className="space-y-4">
+          {visibleItems.map((it) => {
+            const detail = details[it.id];
+            const reveal = detail?.reveal;
+            const inlineCreds = reveal ? formatInlineDeliverable(reveal) : "";
+            const statusLabel = ACCOUNT_LABELS[it.account_status ?? "assigned"] ?? "ACTIVE";
+            const isActive = (it.account_status ?? "assigned") === "assigned";
+            const note = feedback[it.id];
 
-      {openItemData && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-4 backdrop-blur-sm sm:items-center"
-          onClick={() => setOpenItemData(null)}
-        >
-          <div
-            className={`${card} animate-pop max-h-[90vh] w-full max-w-xl overflow-y-auto p-6`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-xl font-semibold text-white">{openItemData.item.name}</h3>
-                <p className="text-xs text-[#A5B5A9]">
-                  Encrypted delivery · Status: {ACCOUNT_LABELS[openItemData.item.account_status ?? ""] ?? "Active"}
-                </p>
-              </div>
-              <button
-                aria-label="Close"
-                onClick={() => setOpenItemData(null)}
-                className="rounded-lg p-1.5 text-[#A5B5A9] hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {openItemData.err ? (
-              <p className="mt-4 rounded-xl bg-red-500/15 p-3 text-sm text-red-300">{openItemData.err}</p>
-            ) : !openItemData.reveal ? (
-              <div className="mt-4 h-32 animate-pulse rounded-2xl bg-[var(--vault-bg)]" />
-            ) : (
-              <div className="mt-5 space-y-4">
-                <div className="space-y-2.5">
-                  <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-[var(--vault-accent)]">
-                    <ShieldCheck className="h-4 w-4" /> Deliverables
-                  </p>
-                  {credRow("Account Email", "email", openItemData.reveal.credentials.email)}
-                  {credRow("Username", "username", openItemData.reveal.credentials.username)}
-                  {credRow("Password", "password", openItemData.reveal.credentials.password)}
-                  {credRow("License / Access Key", "accessKey", openItemData.reveal.credentials.accessKey)}
-                  {credRow("Access Credentials", "raw", openItemData.reveal.credentials.raw)}
-                  {openItemData.reveal.credentials.notes && (
-                    <p className="text-xs text-[#A5B5A9]">Note: {openItemData.reveal.credentials.notes}</p>
-                  )}
-                </div>
-
-                {(openItemData.reveal.instructionsHtml || openItemData.reveal.instructions) && (
-                  <div className="rounded-2xl border border-white/10 bg-[var(--vault-bg)]/70 p-3.5 text-sm">
-                    <p className="flex items-center gap-1.5 text-xs font-medium text-[#A5B5A9]">
-                      <Info className="h-3.5 w-3.5 text-[var(--vault-accent)]" /> Delivery Instructions
-                    </p>
-                    {openItemData.reveal.instructionsHtml ? (
-                      <div
-                        className="mt-2 space-y-1.5 text-sm leading-relaxed text-white/90 [&_a]:text-[var(--vault-accent)] [&_a]:underline [&_code]:rounded [&_code]:bg-white/10 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-medium [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
-                        dangerouslySetInnerHTML={{ __html: openItemData.reveal.instructionsHtml }}
+            return (
+              <article key={it.id} className={`${card} p-4 sm:p-6`}>
+                {/* Top Product Header */}
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
+                  <div className="flex flex-wrap items-center gap-3">
+                    {it.logo_url ? (
+                      <img
+                        src={it.logo_url}
+                        alt=""
+                        className="h-10 w-10 shrink-0 rounded-xl object-cover"
                       />
                     ) : (
-                      <p className="mt-1 text-sm text-white/90">{openItemData.reveal.instructions}</p>
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--vault-accent)]/30 bg-[var(--vault-accent)]/15 text-base font-bold text-[var(--vault-accent)]">
+                        {it.name[0]}
+                      </div>
                     )}
-                  </div>
-                )}
 
-                {openItemData.reveal.notices && (
-                  <div className="rounded-2xl border border-amber-400/20 bg-amber-500/10 p-3.5 text-sm text-amber-200">
-                    <p className="flex items-center gap-1.5 text-xs font-medium">
-                      <AlertTriangle className="h-3.5 w-3.5" /> Important Notice
-                    </p>
-                    <p className="mt-1 text-xs">{openItemData.reveal.notices}</p>
-                  </div>
-                )}
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-semibold text-white sm:text-lg">{it.name}</h3>
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                            isActive
+                              ? "border-[var(--vault-accent)]/35 bg-[var(--vault-accent)]/15 text-[var(--vault-accent)]"
+                              : "border-white/15 bg-white/10 text-[#A5B5A9]"
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              isActive ? "bg-[var(--vault-accent)]" : "bg-[#A5B5A9]"
+                            }`}
+                          />
+                          {statusLabel}
+                        </span>
+                        {it.category && (
+                          <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs text-[#A5B5A9]">
+                            {it.category}
+                          </span>
+                        )}
+                      </div>
 
-                <div className="flex flex-wrap gap-3 text-xs text-[#A5B5A9]">
-                  <span>Delivery: <strong className="capitalize text-white">{openItemData.reveal.deliveryStatus}</strong></span>
-                  {openItemData.reveal.assignedAt && (
-                    <span>Assigned: {new Date(openItemData.reveal.assignedAt).toLocaleString()}</span>
-                  )}
-                  {openItemData.reveal.expiresAt && (
-                    <span>Expires: {new Date(openItemData.reveal.expiresAt).toLocaleDateString()}</span>
-                  )}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
+                        {it.redeemed_key && (
+                          <button
+                            type="button"
+                            onClick={() => copyVal(`${it.id}-key`, it.redeemed_key!)}
+                            className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[var(--vault-bg)] px-2.5 py-1 font-mono text-xs text-white transition hover:border-[var(--vault-accent)]/50"
+                          >
+                            <span className="text-[#A5B5A9]">KEY</span>
+                            <span className="font-semibold tracking-wider">{it.redeemed_key}</span>
+                            {copiedId === `${it.id}-key` ? (
+                              <Check className="h-3.5 w-3.5 text-[var(--vault-accent)]" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5 text-[var(--vault-accent)]" />
+                            )}
+                          </button>
+                        )}
+                        <span className="text-xs text-[#A5B5A9]">
+                          Redeemed {new Date(it.created_at).toLocaleDateString()}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                {openItemData.note && (
-                  <p
-                    className={`rounded-xl px-3.5 py-2.5 text-sm ${
-                      openItemData.noteErr ? "bg-red-500/15 text-red-300" : "bg-[var(--vault-accent)]/15 text-[var(--vault-accent)]"
-                    }`}
-                  >
-                    {openItemData.note}
-                  </p>
-                )}
+                {/* Expanded Two-Column Layout */}
+                <div className="grid gap-4 lg:grid-cols-12">
+                  {/* Left: Single-Box Inline Deliverables + Admin-Populated Instructions */}
+                  <div className="space-y-3 lg:col-span-9">
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--vault-accent)]">
+                          <ShieldCheck className="h-4 w-4" /> DELIVERABLES
+                        </p>
+                        <span className="text-xs text-[#A5B5A9]">Delivered Credentials &amp; Access</span>
+                      </div>
 
-                {/* Account Management Options */}
-                <div className="space-y-3 border-t border-white/10 pt-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#A5B5A9]">
-                    <span>Account Management</span>
-                    <span>
-                      Remaining today:{" "}
-                      <strong className="text-[var(--vault-accent)]">
-                        {openItemData.reveal.remaining}/{openItemData.reveal.dailyLimit}
-                      </strong>
-                    </span>
+                      {detail?.err ? (
+                        <div className="rounded-2xl border border-red-400/20 bg-red-500/10 p-3.5 text-xs text-red-300">
+                          {detail.err}
+                        </div>
+                      ) : !reveal ? (
+                        <div className="h-20 animate-pulse rounded-2xl border border-white/10 bg-[var(--vault-bg)]" />
+                      ) : (
+                        <div className="rounded-2xl border border-white/10 bg-[var(--vault-bg)] p-3.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs text-[#A5B5A9]">Access Credentials</span>
+                            <button
+                              type="button"
+                              onClick={() => copyVal(`${it.id}-cred`, inlineCreds)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-white transition hover:border-[var(--vault-accent)]/50 hover:bg-white/10"
+                            >
+                              {copiedId === `${it.id}-cred` ? (
+                                <Check className="h-3.5 w-3.5 text-[var(--vault-accent)]" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                              {copiedId === `${it.id}-cred` ? "Copied" : "Copy"}
+                            </button>
+                          </div>
+                          <p className="mt-2 select-all break-words font-mono text-sm leading-relaxed text-white">
+                            {inlineCreds}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Instructions Section (Blank unless Admin sets Delivery Instructions in Product Settings) */}
+                    <div className="rounded-2xl border border-white/10 bg-[var(--vault-bg)]/70 p-3.5">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[#A5B5A9]">
+                        Instructions
+                      </p>
+                      <div className="mt-2 min-h-[44px] text-sm leading-relaxed text-white/90">
+                        {reveal?.instructionsHtml ? (
+                          <div
+                            className="space-y-1.5 [&_a]:text-[var(--vault-accent)] [&_a]:underline [&_code]:rounded [&_code]:bg-white/10 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-medium [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
+                            dangerouslySetInnerHTML={{ __html: reveal.instructionsHtml }}
+                          />
+                        ) : reveal?.instructions ? (
+                          <p>{reveal.instructions}</p>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {note && (
+                      <p
+                        role="status"
+                        className={`rounded-xl px-3.5 py-2 text-xs ${
+                          note.err
+                            ? "bg-red-500/15 text-red-300"
+                            : "bg-[var(--vault-accent)]/15 text-[var(--vault-accent)]"
+                        }`}
+                      >
+                        {note.msg}
+                      </p>
+                    )}
                   </div>
 
-                  <div className="flex flex-wrap gap-2.5">
-                    <input
-                      value={replaceReason}
-                      onChange={(e) => setReplaceReason(e.target.value)}
-                      placeholder="Optional reason (e.g., login stopped working)"
-                      className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[var(--vault-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--vault-accent)]"
-                    />
-                    <button
-                      type="button"
-                      disabled={replacing || openItemData.reveal.remaining <= 0}
-                      onClick={handleReplace}
-                      className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-4 py-2 text-sm font-medium transition hover:bg-white/5 disabled:opacity-50"
-                    >
-                      <RefreshCw className={`h-4 w-4 ${replacing ? "animate-spin" : ""}`} />
-                      Get Different Account
-                    </button>
-                    {openItemData.reveal.transferable && (
+                  {/* Right Sidebar Action Column */}
+                  <div className="flex flex-col gap-2.5 lg:col-span-3 lg:pt-6">
+                    {confirmReplaceId !== it.id ? (
                       <button
                         type="button"
-                        onClick={() => setShowTransfer((s) => !s)}
-                        className="inline-flex items-center gap-2 rounded-xl border border-[var(--vault-accent)]/40 px-4 py-2 text-sm font-medium text-[var(--vault-accent)] transition hover:bg-[var(--vault-accent)]/10"
+                        disabled={!reveal || remaining <= 0 || replacingId === it.id}
+                        onClick={() => setConfirmReplaceId(it.id)}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-[var(--vault-secondary)] px-3.5 py-2.5 text-xs font-medium text-white transition hover:border-[var(--vault-accent)]/60 hover:bg-white/5 disabled:opacity-50"
                       >
-                        <Send className="h-4 w-4" /> Transfer
+                        <RefreshCw className={`h-3.5 w-3.5 ${replacingId === it.id ? "animate-spin" : ""}`} />
+                        Get different account
+                      </button>
+                    ) : (
+                      <div className="space-y-2 rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 text-xs">
+                        <p className="font-medium text-amber-200">Replace this account from stock?</p>
+                        <input
+                          value={replaceReason[it.id] ?? ""}
+                          onChange={(e) =>
+                            setReplaceReason((prev) => ({ ...prev, [it.id]: e.target.value }))
+                          }
+                          placeholder="Optional reason"
+                          className="w-full rounded-lg border border-white/15 bg-[var(--vault-bg)] px-2.5 py-1.5 text-xs text-white placeholder:text-[#A5B5A9]/60 outline-none focus:border-amber-400"
+                        />
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            disabled={replacingId === it.id}
+                            onClick={() => handleReplace(it.id)}
+                            className="flex-1 rounded-lg bg-amber-400 px-2.5 py-1.5 font-semibold text-[#071B10] disabled:opacity-50"
+                          >
+                            {replacingId === it.id ? "Replacing…" : "Confirm"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmReplaceId(null)}
+                            className="rounded-lg border border-white/15 px-2.5 py-1.5 text-white hover:bg-white/10"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {it.transferable && (
+                      <button
+                        type="button"
+                        onClick={() => setTransferOpenId((cur) => (cur === it.id ? null : it.id))}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-[var(--vault-secondary)] px-3.5 py-2.5 text-xs font-medium text-white transition hover:border-[var(--vault-accent)]/60 hover:bg-white/5"
+                      >
+                        <Send className="h-3.5 w-3.5" /> Transfer
                       </button>
                     )}
-                  </div>
 
-                  {showTransfer && openItemData.reveal.transferable && (
-                    <form
-                      onSubmit={handleTransfer}
-                      className="space-y-3 rounded-2xl border border-white/10 bg-[var(--vault-bg)] p-4"
-                    >
-                      <p className="text-xs text-[#A5B5A9]">
-                        {openItemData.reveal.transferRules ||
-                          "Transfer this product entitlement to another registered user."}
-                      </p>
-                      <input
-                        required
-                        value={transferRecipient}
-                        onChange={(e) => setTransferRecipient(e.target.value)}
-                        placeholder="Recipient username or email"
-                        className="w-full rounded-xl border border-white/10 bg-[var(--vault-secondary)] px-3 py-2 text-sm outline-none focus:border-[var(--vault-accent)]"
-                      />
-                      <input
-                        value={transferNote}
-                        onChange={(e) => setTransferNote(e.target.value)}
-                        placeholder="Optional note"
-                        className="w-full rounded-xl border border-white/10 bg-[var(--vault-secondary)] px-3 py-2 text-sm outline-none focus:border-[var(--vault-accent)]"
-                      />
-                      <button
-                        disabled={transferring}
-                        className="rounded-xl bg-[var(--vault-accent)] px-4 py-2 text-sm font-semibold text-[#071B10] transition hover:brightness-110 disabled:opacity-50"
+                    <p className="px-1 text-center text-xs text-[#A5B5A9]">
+                      Up to {dailyLimit} changes/day (
+                      <strong className="text-[var(--vault-accent)]">{remaining}</strong> left)
+                    </p>
+
+                    {it.transferable && transferOpenId === it.id && (
+                      <form
+                        onSubmit={(e) => handleTransfer(e, it.id)}
+                        className="space-y-2 rounded-xl border border-[var(--vault-accent)]/30 bg-[var(--vault-bg)] p-3"
                       >
-                        {transferring ? "Transferring…" : "Confirm Transfer"}
-                      </button>
-                    </form>
-                  )}
+                        {it.transfer_rules && (
+                          <p className="text-xs text-[#A5B5A9]">{it.transfer_rules}</p>
+                        )}
+                        <input
+                          required
+                          value={transferRecipient[it.id] ?? ""}
+                          onChange={(e) =>
+                            setTransferRecipient((prev) => ({ ...prev, [it.id]: e.target.value }))
+                          }
+                          placeholder="Recipient username or email"
+                          className="w-full rounded-lg border border-white/15 bg-[var(--vault-secondary)] px-2.5 py-1.5 text-xs text-white placeholder:text-[#A5B5A9]/60 outline-none focus:border-[var(--vault-accent)]"
+                        />
+                        <input
+                          value={transferNote[it.id] ?? ""}
+                          onChange={(e) =>
+                            setTransferNote((prev) => ({ ...prev, [it.id]: e.target.value }))
+                          }
+                          placeholder="Optional note"
+                          className="w-full rounded-lg border border-white/15 bg-[var(--vault-secondary)] px-2.5 py-1.5 text-xs text-white placeholder:text-[#A5B5A9]/60 outline-none focus:border-[var(--vault-accent)]"
+                        />
+                        <button
+                          disabled={transferringId === it.id}
+                          className="w-full rounded-lg bg-[var(--vault-accent)] px-3 py-1.5 text-xs font-semibold text-[#071B10] transition hover:brightness-110 disabled:opacity-50"
+                        >
+                          {transferringId === it.id ? "Transferring…" : "Confirm Transfer"}
+                        </button>
+                      </form>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </section>

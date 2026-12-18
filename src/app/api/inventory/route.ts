@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { formatKeyCode } from "@/lib/crypto";
 import { DAILY_LIMIT, replacementsLeft } from "@/lib/replace";
 
 /** Card metadata only. Encrypted credentials are never exposed in list responses. */
@@ -11,7 +12,12 @@ export async function GET() {
   const { rows } = await pool.query(
     `SELECT o.id, o.created_at, o.delivery_status, p.name, p.description, p.category, p.logo_url,
             p.transferable, p.transfer_rules, p.daily_replacement_limit,
-            i.status AS account_status, i.expires_at
+            i.status AS account_status, i.expires_at,
+            (SELECT rk.code
+               FROM redemptions r
+               JOIN redeem_keys rk ON rk.id = r.key_id
+              WHERE r.order_id = o.id
+              LIMIT 1) AS redeemed_key
        FROM orders o
        JOIN products p ON p.id = o.product_id
        LEFT JOIN inventory i ON i.id = o.inventory_id
@@ -20,10 +26,15 @@ export async function GET() {
     [user.id]
   );
 
+  const items = rows.map((row) => ({
+    ...row,
+    redeemed_key: row.redeemed_key ? formatKeyCode(row.redeemed_key) : null,
+  }));
+
   const remaining = await replacementsLeft(user.id);
 
   return NextResponse.json(
-    { items: rows, remainingChanges: remaining, dailyLimit: DAILY_LIMIT },
+    { items, remainingChanges: remaining, dailyLimit: DAILY_LIMIT },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
