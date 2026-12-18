@@ -35,8 +35,10 @@ export default function MarketplacePreviewWidget() {
       {products.map((p) => (
         <div
           key={p.id}
-          className="flex flex-col rounded-3xl border border-white/10 bg-gradient-to-br from-[var(--vault-card)] to-[var(--vault-secondary)] p-5 shadow-xl shadow-black/30"
+          className="frutiger-box flex flex-col rounded-3xl border border-white/10 bg-gradient-to-br from-[var(--vault-card)] to-[var(--vault-secondary)] p-5 shadow-xl shadow-black/30"
         >
+          <div aria-hidden="true" className="frutiger-layer frutiger-top-glow" />
+          <div aria-hidden="true" className="frutiger-layer frutiger-bottom-glow" />
           <div className="flex items-center gap-3">
             {p.logo_url ? (
               <img src={p.logo_url} alt="" className="h-11 w-11 rounded-xl object-cover" />

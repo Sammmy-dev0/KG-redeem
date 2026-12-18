@@ -92,7 +92,7 @@ export default async function HomePage({
       </header>
 
       <main>
-        <PageRenderer tree={tree} />
+        <PageRenderer tree={tree} enhanceLandingBoxes />
       </main>
 
       <footer className="border-t border-white/10 py-6 text-center text-xs text-[#A5B5A9]">

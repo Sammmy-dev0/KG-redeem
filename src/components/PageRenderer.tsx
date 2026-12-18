@@ -97,7 +97,7 @@ function collectResponsiveCss(nodes: EditorNode[]): string {
   return out;
 }
 
-function renderNode(node: EditorNode, onRedeemed?: () => void) {
+function renderNode(node: EditorNode, onRedeemed?: () => void, enhanceLandingBoxes = false) {
   const safeId = node.id.replace(/[^a-zA-Z0-9_-]/g, "");
   const style = toCssProps(node.styles);
 
@@ -105,16 +105,28 @@ function renderNode(node: EditorNode, onRedeemed?: () => void) {
     case "section":
       return (
         <section key={node.id} data-ve-id={safeId} style={style}>
-          {(node.children ?? []).map((c) => renderNode(c, onRedeemed))}
+          {(node.children ?? []).map((c) => renderNode(c, onRedeemed, enhanceLandingBoxes))}
         </section>
       );
 
-    case "container":
+    case "container": {
+      const isCardBox = Boolean(
+        enhanceLandingBoxes &&
+          (node.styles?.backgroundGradient || node.styles?.backgroundColor || node.styles?.borderWidth)
+      );
       return (
-        <div key={node.id} data-ve-id={safeId} style={style}>
-          {(node.children ?? []).map((c) => renderNode(c, onRedeemed))}
+        <div
+          key={node.id}
+          data-ve-id={safeId}
+          style={style}
+          className={isCardBox ? "frutiger-box" : undefined}
+        >
+          {isCardBox && <div aria-hidden="true" className="frutiger-layer frutiger-top-glow" />}
+          {isCardBox && <div aria-hidden="true" className="frutiger-layer frutiger-bottom-glow" />}
+          {(node.children ?? []).map((c) => renderNode(c, onRedeemed, enhanceLandingBoxes))}
         </div>
       );
+    }
 
     case "heading": {
       const Tag = node.tag ?? "h2";
@@ -208,16 +220,18 @@ function renderNode(node: EditorNode, onRedeemed?: () => void) {
 export default function PageRenderer({
   tree,
   onRedeemed,
+  enhanceLandingBoxes = false,
 }: {
   tree: EditorNode[];
   onRedeemed?: () => void;
+  enhanceLandingBoxes?: boolean;
 }) {
   const responsiveCss = collectResponsiveCss(tree);
 
   return (
     <>
       {responsiveCss && <style dangerouslySetInnerHTML={{ __html: responsiveCss }} />}
-      {tree.map((node) => renderNode(node, onRedeemed))}
+      {tree.map((node) => renderNode(node, onRedeemed, enhanceLandingBoxes))}
     </>
   );
 }

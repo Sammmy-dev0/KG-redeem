@@ -39,7 +39,11 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .animate-pop,
   .animate-pulse-ring,
-  .cir-tabs__t {
+  .cir-tabs__t,
+  .frutiger-box,
+  .frutiger-box::before,
+  .frutiger-top-glow,
+  .frutiger-bottom-glow {
     animation: none;
     transition: none;
   }
@@ -117,4 +121,128 @@ body {
 .cir-tabs__r:focus-visible + .cir-tabs__t {
   outline: none;
   box-shadow: 0 0 0 3px rgba(46, 125, 239, 0.38);
+}
+
+/* Landing page container box effects (Frutiger glossy glow + shimmer sweep) */
+@keyframes frutigerSweep {
+  0% {
+    background-position: 145%;
+    opacity: 0.95;
+  }
+  55%,
+  100% {
+    background-position: -160%;
+    opacity: 0;
+  }
+}
+
+.frutiger-box {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+.frutiger-box > :not(.frutiger-layer) {
+  position: relative;
+  z-index: 1;
+}
+
+.frutiger-box::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(
+    -65deg,
+    rgba(255, 255, 255, 0) 40%,
+    rgba(255, 255, 255, 0.11) 50%,
+    rgba(255, 255, 255, 0) 68%
+  );
+  background-size: 220% 100%;
+  background-repeat: no-repeat;
+  background-position: 145%;
+  animation: frutigerSweep 4.8s ease infinite;
+}
+
+.frutiger-box::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 2px 8px -2px rgba(0, 0, 0, 0);
+  transition: box-shadow 0.25s ease;
+}
+
+.frutiger-top-glow {
+  position: absolute;
+  inset: 0 -6em;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle at 50% -260%,
+    rgba(255, 255, 255, 0.22) 45%,
+    rgba(255, 255, 255, 0.05) 60%,
+    rgba(255, 255, 255, 0) 62%
+  );
+  transition: opacity 0.3s ease, background 0.3s ease;
+}
+
+.frutiger-bottom-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle at 50% 110%,
+    color-mix(in srgb, var(--vault-accent, #65d99a) 18%, transparent) 0%,
+    transparent 58%
+  );
+  opacity: 0.7;
+  transition: opacity 0.3s ease;
+}
+
+.frutiger-box:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--vault-accent, #65d99a) 72%, rgba(255, 255, 255, 0.35)) !important;
+  box-shadow:
+    0 14px 34px -8px color-mix(in srgb, var(--vault-accent, #65d99a) 42%, rgba(0, 0, 0, 0.85)),
+    0 0 22px -4px color-mix(in srgb, var(--vault-accent, #65d99a) 28%, transparent) !important;
+}
+
+.frutiger-box:hover::before {
+  background: linear-gradient(
+    -65deg,
+    rgba(255, 255, 255, 0) 38%,
+    rgba(255, 255, 255, 0.2) 50%,
+    rgba(255, 255, 255, 0) 70%
+  );
+  background-size: 220% 100%;
+  animation-duration: 2.2s;
+}
+
+.frutiger-box:hover .frutiger-top-glow {
+  background: radial-gradient(
+    circle at 50% -250%,
+    rgba(255, 255, 255, 0.32) 45%,
+    rgba(255, 255, 255, 0.08) 60%,
+    rgba(255, 255, 255, 0) 62%
+  );
+}
+
+.frutiger-box:hover .frutiger-bottom-glow {
+  opacity: 1;
+}
+
+.frutiger-box:active {
+  transform: translateY(-1px) scale(0.995);
+}
+
+.frutiger-box:active::after {
+  box-shadow: inset 0 3px 12px -2px rgba(0, 0, 0, 0.72);
 }
