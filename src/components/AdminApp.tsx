@@ -20,6 +20,7 @@ import {
 import VisualEditor from "./VisualEditor";
 import DeliveryInstructionsEditor from "./DeliveryInstructionsEditor";
 import ManageStockPanel from "./ManageStockPanel";
+import SupportAdminPanel from "./SupportAdminPanel";
 
 async function api(path: string, body?: unknown) {
   const r = await fetch(
@@ -894,150 +895,7 @@ function OrdersAndReplacements() {
   );
 }
 
-function SupportAdmin() {
-  const [statusFilter, setStatusFilter] = useState("");
-  const { data, load } = useApi(`support?status=${encodeURIComponent(statusFilter)}`);
-  const [detail, setDetail] = useState<any | null>(null);
-  const [reply, setReply] = useState("");
-  const [cat, setCat] = useState("");
-  const { run, el } = useFlash();
-
-  const openTicket = async (id: string) => {
-    const d = await api(`support/detail?id=${id}`);
-    setDetail(d);
-    setCat(d.ticket.category ?? "General");
-  };
-
-  return (
-    <div className="space-y-6">
-      <h1 className="text-2xl font-semibold text-white">Support Cases</h1>
-      {el}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className={`${card} space-y-3`}>
-          <div className="flex items-center justify-between">
-            <h2 className="font-semibold">Tickets</h2>
-            <select className={inp} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              <option value="">All statuses</option>
-              <option value="open">Open</option>
-              <option value="pending">Pending</option>
-              <option value="closed">Closed</option>
-            </select>
-          </div>
-          <div className="max-h-[32rem] space-y-2 overflow-y-auto">
-            {(data?.rows ?? []).map((t: any) => (
-              <button
-                key={t.id}
-                onClick={() => openTicket(t.id)}
-                className="w-full rounded-[10px] border-[1.5px] border-[#ecedec] bg-[#f8f9fa] p-3 text-left transition hover:border-[#2d79f3]"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-medium">{t.subject}</span>
-                  <span className="rounded-full bg-[#2d79f3]/10 px-2 py-0.5 text-xs capitalize text-[#2d79f3]">
-                    {t.status}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-[#6b7280]">
-                  {t.username} · {t.category} {t.product_name ? `· ${t.product_name}` : ""}
-                </p>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className={`${card} space-y-3`}>
-          {!detail ? (
-            <p className="text-sm text-[#6b7280]">Select a support ticket to view details and reply.</p>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="font-semibold">{detail.ticket.subject}</h3>
-                  <p className="text-xs text-[#6b7280]">
-                    {detail.ticket.username} ({detail.ticket.email})
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    className={`${inp} w-32`}
-                    value={cat}
-                    onChange={(e) => setCat(e.target.value)}
-                    aria-label="Category"
-                  />
-                  <button
-                    className={ghost}
-                    onClick={() =>
-                      run(async () => {
-                        await api("support/update", { id: detail.ticket.id, category: cat });
-                        openTicket(detail.ticket.id);
-                        load();
-                        return "Category updated";
-                      })
-                    }
-                  >
-                    Save Cat
-                  </button>
-                  <button
-                    className={ghost}
-                    onClick={() =>
-                      run(async () => {
-                        const next = detail.ticket.status === "closed" ? "open" : "closed";
-                        await api("support/update", { id: detail.ticket.id, status: next });
-                        openTicket(detail.ticket.id);
-                        load();
-                        return `Ticket ${next}`;
-                      })
-                    }
-                  >
-                    {detail.ticket.status === "closed" ? "Reopen" : "Close"}
-                  </button>
-                </div>
-              </div>
-
-              <div className="max-h-72 space-y-2 overflow-y-auto rounded-[10px] border border-[#ecedec] bg-[#f8f9fa] p-3">
-                {detail.messages.map((m: any) => (
-                  <div key={m.id} className="rounded-lg border border-[#ecedec] bg-white p-2.5 text-sm">
-                    <p className="text-[11px] font-semibold uppercase text-[#2d79f3]">
-                      {m.sender_type} · {new Date(m.created_at).toLocaleString()}
-                    </p>
-                    <p className="mt-1 whitespace-pre-wrap">{m.body}</p>
-                    {m.attachment_id && (
-                      <a href={`/api/assets/${m.attachment_id}`} target="_blank" rel="noreferrer" className="mt-2 inline-block">
-                        <img src={`/api/assets/${m.attachment_id}`} alt="Attachment" className="max-h-40 rounded-lg" />
-                      </a>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex gap-2">
-                <input
-                  className={`${inp} flex-1`}
-                  placeholder="Write admin reply…"
-                  value={reply}
-                  onChange={(e) => setReply(e.target.value)}
-                />
-                <button
-                  className={btn}
-                  onClick={() =>
-                    run(async () => {
-                      await api("support/reply", { id: detail.ticket.id, body: reply, status: "pending" });
-                      setReply("");
-                      openTicket(detail.ticket.id);
-                      load();
-                      return "Reply sent and customer notified";
-                    })
-                  }
-                >
-                  Reply
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
+// SupportAdmin extracted to ./SupportAdminPanel.tsx
 
 function AlertsAndBroadcast() {
   const { data, err } = useApi("alerts");
@@ -1373,7 +1231,7 @@ export default function AdminApp({
           {tab === "keys" && <Keys />}
           {tab === "customers" && <Customers />}
           {tab === "orders" && <OrdersAndReplacements />}
-          {tab === "support" && <SupportAdmin />}
+          {tab === "support" && <SupportAdminPanel api={api} adminRole={role} adminEmail={email} />}
           {tab === "alerts" && <AlertsAndBroadcast />}
           {tab === "editor" && <VisualEditor api={api} uploadImage={uploadImage} />}
           {tab === "settings" && <SettingsAndLogs />}

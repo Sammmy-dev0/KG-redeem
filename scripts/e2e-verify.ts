@@ -215,7 +215,7 @@ async function main() {
   const invAfterB = await req("/api/inventory", { cookie: cookieB });
   assert.equal(invAfterB.json.items.length, 1);
 
-  // 8. Support ticket + admin reply
+  // 8. Support ticket + 5-status admin reply + site notification + closed lock
   const tktRes = await req("/api/support", {
     cookie: cookieB,
     body: {
@@ -223,16 +223,57 @@ async function main() {
       category: "Product Issue",
       subject: `E2E Ticket ${suffix}`,
       body: "Testing support ticket flow end to end.",
+      attachments: [
+        {
+          name: "proof.png",
+          dataUrl: `data:image/png;base64,${Buffer.from("fakepng").toString("base64")}`,
+        },
+      ],
     },
   });
   assert.equal(tktRes.status, 201);
   const ticketId = tktRes.json.id as string;
+  assert.ok(String(tktRes.json.ticketCode).startsWith("TKT-"));
+
+  const adminInProg = await req("/api/admin/support/update", {
+    cookie: adminCookie,
+    body: { id: ticketId, status: "in_progress" },
+  });
+  assert.equal(adminInProg.status, 200);
+
+  const adminWait = await req("/api/admin/support/reply", {
+    cookie: adminCookie,
+    body: { id: ticketId, body: "SAM reviewing this ticket.", status: "waiting_customer" },
+  });
+  assert.equal(adminWait.status, 200);
+
+  const notifB = await req("/api/notifications", { cookie: cookieB });
+  assert.equal(notifB.status, 200);
+  assert.ok(
+    notifB.json.items.some((n: any) => String(n.title).includes(tktRes.json.ticketCode)),
+    "Customer did not receive site notification for admin support reply"
+  );
+
+  const custThread = await req(`/api/support/${ticketId}`, { cookie: cookieB });
+  assert.equal(custThread.status, 200);
+  assert.equal(custThread.json.messages[1].author_name, "SAM (Owner)");
 
   const adminReply = await req("/api/admin/support/reply", {
     cookie: adminCookie,
     body: { id: ticketId, body: "Admin tested reply.", status: "closed" },
   });
   assert.equal(adminReply.status, 200);
+
+  // Closed ticket cannot accept customer replies
+  const lockedReply = await req(`/api/support/${ticketId}`, {
+    cookie: cookieB,
+    body: { body: "Trying to reply after closed" },
+  });
+  assert.equal(lockedReply.status, 403);
+  assert.equal(
+    lockedReply.json.error,
+    "Your issue has been resolved and this ticket is closed. If this was a mistake, please create a new ticket."
+  );
 
   // 9. Admin audit logs & backup download
   const auditRes = await req("/api/admin/audit", { cookie: adminCookie });

@@ -171,3 +171,38 @@ describe("delivery instructions & stock import helpers", async () => {
     expect(parsed.uniqueRows[1].notices).toBe("Private note");
   });
 });
+
+describe("support helpers & attachment validation", async () => {
+  const {
+    CLOSED_TICKET_MESSAGE,
+    OWNER_DISPLAY_NAME,
+    SUPPORT_STATUSES,
+    getAdminAuthorLabel,
+    parseAttachmentDataUrl,
+    parseAttachmentsInput,
+  } = await import("@/lib/support");
+
+  it("exposes all 5 canonical statuses and owner display label", () => {
+    expect(SUPPORT_STATUSES).toEqual(["open", "in_progress", "waiting_customer", "resolved", "closed"]);
+    expect(getAdminAuthorLabel({ role: "owner", email: "admin@example.com" })).toBe(OWNER_DISPLAY_NAME);
+    expect(CLOSED_TICKET_MESSAGE).toBe(
+      "Your issue has been resolved and this ticket is closed. If this was a mistake, please create a new ticket."
+    );
+  });
+
+  it("validates PNG/JPEG/WEBP/PDF attachments and rejects unsupported formats or >2 MB", () => {
+    const tinyPng = `data:image/png;base64,${Buffer.from("pngdata").toString("base64")}`;
+    const tinyPdf = `data:application/pdf;base64,${Buffer.from("%PDF-1.4").toString("base64")}`;
+    const parsed = parseAttachmentsInput([
+      { name: "shot.png", dataUrl: tinyPng },
+      { name: "receipt.pdf", dataUrl: tinyPdf },
+    ]);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0].mime).toBe("image/png");
+    expect(parsed[1].mime).toBe("application/pdf");
+
+    expect(() => parseAttachmentDataUrl("data:text/html;base64,PHNjcmlwdD4=", "bad.html")).toThrow();
+    const oversized = `data:image/png;base64,${Buffer.alloc(2 * 1024 * 1024 + 10, 1).toString("base64")}`;
+    expect(() => parseAttachmentDataUrl(oversized, "big.png")).toThrow(/2 MB/);
+  });
+});

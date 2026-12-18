@@ -15,6 +15,16 @@ import {
   getDefaultLegalTree,
 } from "@/lib/editor";
 import { getSiteSettings } from "@/lib/settings";
+import {
+  attachmentInputSchema,
+  fetchTicketMessages,
+  getAdminAuthorLabel,
+  MAX_ATTACHMENTS_PER_MSG,
+  parseAttachmentsInput,
+  saveMessageAttachments,
+  SUPPORT_STATUS_LABELS,
+  SUPPORT_STATUSES,
+} from "@/lib/support";
 
 const J = (d: unknown, status = 200) => NextResponse.json(d, { status });
 const uuid = z.string().uuid();
@@ -32,7 +42,9 @@ const csvCell = (v: unknown) => {
 
 const redact = (b: Record<string, unknown>) =>
   Object.fromEntries(
-    Object.entries(b ?? {}).filter(([k]) => !["payload", "csv", "password", "dataUrl", "email", "accessKey"].includes(k))
+    Object.entries(b ?? {}).filter(
+      ([k]) => !["payload", "csv", "password", "dataUrl", "attachments", "email", "accessKey"].includes(k)
+    )
   );
 
 const productSchema = z.object({
@@ -828,18 +840,42 @@ async function route(method: string, path: string, req: Request, body: Record<st
 
     case "GET support": {
       const statusFilter = url.searchParams.get("status") || null;
-      const { rows } = await pool.query(
-        `SELECT t.id, t.subject, t.category, t.status, t.created_at, t.updated_at,
-                u.username, p.name AS product_name
-           FROM support_tickets t
-           JOIN users u ON u.id = t.user_id
-           LEFT JOIN products p ON p.id = t.product_id
-          WHERE ($1::text IS NULL OR t.status = $1)
-          ORDER BY t.updated_at DESC
-          LIMIT 200`,
-        [statusFilter]
-      );
-      return J({ rows });
+      const qRaw = url.searchParams.get("q")?.trim() || null;
+      const q = qRaw ? qRaw.replace(/[%_\\]/g, "") : null;
+      const [{ rows }, { rows: countRows }] = await Promise.all([
+        pool.query(
+          `SELECT t.id, t.ticket_code, t.subject, t.category, t.status, t.created_at, t.updated_at,
+                  u.username, u.email, p.name AS product_name
+             FROM support_tickets t
+             JOIN users u ON u.id = t.user_id
+             LEFT JOIN products p ON p.id = t.product_id
+            WHERE ($1::text IS NULL OR t.status = $1)
+              AND (
+                $2::text IS NULL
+                OR COALESCE(t.ticket_code, '') ILIKE '%' || $2 || '%'
+                OR t.subject ILIKE '%' || $2 || '%'
+                OR u.username ILIKE '%' || $2 || '%'
+                OR u.email ILIKE '%' || $2 || '%'
+              )
+            ORDER BY t.updated_at DESC
+            LIMIT 200`,
+          [statusFilter, q]
+        ),
+        pool.query(
+          `SELECT status, count(*)::int AS cnt FROM support_tickets GROUP BY status`
+        ),
+      ]);
+      const counts = {
+        open: 0,
+        in_progress: 0,
+        waiting_customer: 0,
+        resolved: 0,
+        closed: 0,
+      };
+      for (const r of countRows) {
+        if (r.status in counts) counts[r.status as keyof typeof counts] = r.cnt;
+      }
+      return J({ rows, counts });
     }
 
     case "GET support/detail": {
@@ -855,34 +891,66 @@ async function route(method: string, path: string, req: Request, body: Record<st
         [id]
       );
       if (!ticket) return J({ error: "Ticket not found" }, 404);
-      const { rows: messages } = await pool.query(
-        `SELECT id, sender_type, body, attachment_id, created_at
-           FROM support_messages
-          WHERE ticket_id = $1
-          ORDER BY created_at ASC`,
-        [id]
-      );
+      const messages = await fetchTicketMessages(pool, id);
       return J({ ticket, messages });
     }
 
     case "POST support/reply": {
-      const d = z.object({ id: uuid, body: z.string().min(1).max(4000), status: z.enum(["open", "pending", "closed"]).optional() }).parse(body);
+      const d = z
+        .object({
+          id: uuid,
+          body: z.string().trim().max(4000).optional().default(""),
+          status: z.enum(SUPPORT_STATUSES).optional(),
+          attachments: z.array(attachmentInputSchema).max(MAX_ATTACHMENTS_PER_MSG).optional(),
+        })
+        .parse(body);
+
+      let files;
+      try {
+        files = parseAttachmentsInput(d.attachments);
+      } catch (e: unknown) {
+        return J({ error: (e as Error).message }, 400);
+      }
+      if (!d.body && files.length === 0) return J({ error: "Reply message or attachment is required" }, 400);
+
       const {
         rows: [t],
-      } = await pool.query(`SELECT id, user_id, subject FROM support_tickets WHERE id = $1`, [d.id]);
+      } = await pool.query(`SELECT id, ticket_code, user_id, subject FROM support_tickets WHERE id = $1`, [d.id]);
       if (!t) return J({ error: "Ticket not found" }, 404);
-      await pool.query(
-        `INSERT INTO support_messages (ticket_id, sender_type, sender_id, body) VALUES ($1, 'admin', $2, $3)`,
-        [d.id, admin.id, d.body.trim()]
-      );
-      await pool.query(`UPDATE support_tickets SET status = $2, updated_at = now() WHERE id = $1`, [
-        d.id,
-        d.status ?? "pending",
-      ]);
-      await pool.query(
-        `INSERT INTO notifications (audience, user_id, title, body) VALUES ('customer', $1, 'Support response received', $2)`,
-        [t.user_id, `Support replied to your ticket: ${t.subject}`]
-      );
+
+      const authorLabel = getAdminAuthorLabel(admin);
+      const nextStatus = d.status ?? "waiting_customer";
+
+      const db = await pool.connect();
+      try {
+        await db.query("BEGIN");
+        const {
+          rows: [msg],
+        } = await db.query(
+          `INSERT INTO support_messages (ticket_id, sender_type, sender_id, author_name, body)
+           VALUES ($1, 'admin', $2, $3, $4)
+           RETURNING id`,
+          [d.id, admin.id, authorLabel, d.body || "(Attachment)"]
+        );
+        if (files.length > 0) {
+          await saveMessageAttachments(db, msg.id, files);
+        }
+        await db.query(`UPDATE support_tickets SET status = $2, updated_at = now() WHERE id = $1`, [d.id, nextStatus]);
+        await db.query(
+          `INSERT INTO notifications (audience, user_id, title, body) VALUES ('customer', $1, $2, $3)`,
+          [
+            t.user_id,
+            `Support replied on #${t.ticket_code}`,
+            `${authorLabel}: ${(d.body || "Sent an attachment").slice(0, 120)}`,
+          ]
+        );
+        await db.query("COMMIT");
+      } catch (e) {
+        await db.query("ROLLBACK").catch(() => {});
+        throw e;
+      } finally {
+        db.release();
+      }
       return J({ ok: true });
     }
 
@@ -890,10 +958,15 @@ async function route(method: string, path: string, req: Request, body: Record<st
       const d = z
         .object({
           id: uuid,
-          status: z.enum(["open", "pending", "closed"]).optional(),
-          category: z.string().min(1).max(60).optional(),
+          status: z.enum(SUPPORT_STATUSES).optional(),
+          category: z.string().trim().min(1).max(60).optional(),
         })
         .parse(body);
+      const {
+        rows: [prev],
+      } = await pool.query(`SELECT id, ticket_code, user_id, subject, status FROM support_tickets WHERE id = $1`, [d.id]);
+      if (!prev) return J({ error: "Ticket not found" }, 404);
+
       await pool.query(
         `UPDATE support_tickets
             SET status = COALESCE($2, status),
@@ -902,6 +975,20 @@ async function route(method: string, path: string, req: Request, body: Record<st
           WHERE id = $1`,
         [d.id, d.status ?? null, d.category ?? null]
       );
+
+      if (d.status && d.status !== prev.status) {
+        const label = SUPPORT_STATUS_LABELS[d.status];
+        await pool.query(
+          `INSERT INTO notifications (audience, user_id, title, body) VALUES ('customer', $1, $2, $3)`,
+          [
+            prev.user_id,
+            `Ticket #${prev.ticket_code} is now ${label}`,
+            d.status === "closed"
+              ? `Your ticket "${prev.subject}" was closed by support.`
+              : `Status updated to ${label} for "${prev.subject}".`,
+          ]
+        );
+      }
       return J({ ok: true });
     }
 

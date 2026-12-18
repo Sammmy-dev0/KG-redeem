@@ -167,17 +167,27 @@ CREATE TABLE IF NOT EXISTS entitlement_transfers (
 );
 CREATE INDEX IF NOT EXISTS entitlement_transfers_order_idx ON entitlement_transfers (order_id, created_at DESC);
 
+CREATE SEQUENCE IF NOT EXISTS support_ticket_seq START WITH 10245;
+
 CREATE TABLE IF NOT EXISTS support_tickets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ticket_code text UNIQUE NOT NULL DEFAULT ('TKT-' || nextval('support_ticket_seq')::text),
   user_id uuid NOT NULL REFERENCES users,
   product_id uuid REFERENCES products,
   subject text NOT NULL,
   body text NOT NULL,
   category text,
-  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','pending','closed')),
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_progress','waiting_customer','resolved','closed')),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS ticket_code text;
+ALTER TABLE support_tickets ALTER COLUMN ticket_code SET DEFAULT ('TKT-' || nextval('support_ticket_seq')::text);
+UPDATE support_tickets SET ticket_code = 'TKT-' || nextval('support_ticket_seq')::text WHERE ticket_code IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS support_tickets_code_uidx ON support_tickets (ticket_code);
+ALTER TABLE support_tickets DROP CONSTRAINT IF EXISTS support_tickets_status_check;
+UPDATE support_tickets SET status = 'waiting_customer' WHERE status = 'pending';
+ALTER TABLE support_tickets ADD CONSTRAINT support_tickets_status_check CHECK (status IN ('open','in_progress','waiting_customer','resolved','closed'));
 CREATE INDEX IF NOT EXISTS support_tickets_user_idx ON support_tickets (user_id, updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS support_messages (
@@ -185,11 +195,22 @@ CREATE TABLE IF NOT EXISTS support_messages (
   ticket_id uuid NOT NULL REFERENCES support_tickets ON DELETE CASCADE,
   sender_type text NOT NULL CHECK (sender_type IN ('customer','admin')),
   sender_id uuid NOT NULL,
+  author_name text,
   body text NOT NULL,
   attachment_id uuid REFERENCES uploaded_assets,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE support_messages ADD COLUMN IF NOT EXISTS author_name text;
 CREATE INDEX IF NOT EXISTS support_messages_ticket_idx ON support_messages (ticket_id, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS support_message_attachments (
+  message_id uuid NOT NULL REFERENCES support_messages ON DELETE CASCADE,
+  asset_id uuid NOT NULL REFERENCES uploaded_assets ON DELETE CASCADE,
+  filename text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (message_id, asset_id)
+);
+CREATE INDEX IF NOT EXISTS support_message_attachments_asset_idx ON support_message_attachments (asset_id);
 
 CREATE TABLE IF NOT EXISTS notifications (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
