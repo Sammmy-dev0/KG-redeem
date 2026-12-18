@@ -20,8 +20,7 @@ import {
 import type { SiteSettings } from "@/lib/settings";
 
 const LINKS = [
-  { href: "/dashboard", label: "Overview", icon: Home },
-  { href: "/dashboard/redeem", label: "Redeem Key", icon: KeyRound },
+  { href: "/dashboard", label: "Dashboard", icon: Home },
   { href: "/dashboard/inventory", label: "My Inventory", icon: Package },
   { href: "/dashboard/marketplace", label: "Available Products", icon: ShoppingBag },
   { href: "/dashboard/orders", label: "Order History", icon: ReceiptText },

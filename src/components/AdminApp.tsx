@@ -1252,7 +1252,7 @@ function SettingsAndLogs() {
             </tr>
           </thead>
           <tbody>
-            {(logs?.rows ?? []).map((l: any) => (
+            {(logs?.rows ?? []).slice(0, 10).map((l: any) => (
               <tr key={l.id} className="border-t border-[#ecedec]">
                 <td className="p-2">{new Date(l.created_at).toLocaleString()}</td>
                 <td className="p-2">{l.admin_email ?? "system"}</td>

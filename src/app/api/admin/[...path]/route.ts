@@ -1117,7 +1117,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
            FROM audit_logs l
            LEFT JOIN admin_users a ON a.id = l.admin_id
           ORDER BY l.created_at DESC
-          LIMIT 200`
+          LIMIT 10`
       );
       return J({ rows });
     }
