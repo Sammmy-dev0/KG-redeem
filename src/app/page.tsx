@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { RefreshCw, ShieldCheck, Zap } from "lucide-react";
+import { KeyRound, Lock, Zap } from "lucide-react";
 import { getSessionUser } from "@/lib/auth";
 import { getAdmin } from "@/lib/admin";
 import { getSiteSettings } from "@/lib/settings";
@@ -189,9 +189,9 @@ export default async function HomePage({
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-400/25 bg-emerald-500/10 text-emerald-400">
                       <Zap className="h-5 w-5" />
                     </div>
-                    <h2 className="text-lg font-semibold text-white">Fast Delivery</h2>
+                    <h2 className="text-lg font-semibold text-white">Fast</h2>
                     <p className="text-sm leading-relaxed text-zinc-400">
-                      Atomic database transactions verify your 16-character key and deliver your product in seconds.
+                      Redeem and get an account in seconds. 16-character key and deliver your product immediately.
                     </p>
                   </div>
                 </div>
@@ -200,12 +200,12 @@ export default async function HomePage({
                   <div aria-hidden="true" className="frutiger-layer frutiger-top-glow" />
                   <div aria-hidden="true" className="frutiger-layer frutiger-bottom-glow" />
                   <div className="space-y-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-white">
-                      <ShieldCheck className="h-5 w-5" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-400/25 bg-emerald-500/10 text-emerald-400">
+                      <Lock className="h-5 w-5" />
                     </div>
-                    <h2 className="text-lg font-semibold text-white">Encrypted Vault</h2>
+                    <h2 className="text-lg font-semibold text-white">Auto-replace</h2>
                     <p className="text-sm leading-relaxed text-zinc-400">
-                      Account credentials stay encrypted at rest and are revealed strictly inside your personal inventory.
+                      If an account stops working, get new account immediately
                     </p>
                   </div>
                 </div>
@@ -214,12 +214,12 @@ export default async function HomePage({
                   <div aria-hidden="true" className="frutiger-layer frutiger-top-glow" />
                   <div aria-hidden="true" className="frutiger-layer frutiger-bottom-glow" />
                   <div className="space-y-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-white">
-                      <RefreshCw className="h-5 w-5" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-400/25 bg-emerald-500/10 text-emerald-400">
+                      <KeyRound className="h-5 w-5" />
                     </div>
                     <h2 className="text-lg font-semibold text-white">Self-Service Replacements</h2>
                     <p className="text-sm leading-relaxed text-zinc-400">
-                      Manage your inventory, request instant stock replacements when needed, or transfer entitlements cleanly.
+                      Manage your products inventory, request replacements when needed, deliver your product immediately.
                     </p>
                   </div>
                 </div>
