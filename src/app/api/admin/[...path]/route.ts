@@ -69,7 +69,7 @@ const productSchema = z.object({
   low_stock_threshold: z.number().int().min(0).max(500).default(5),
 });
 
-const KEYS_SQL = `SELECT * FROM (
+const KEYS_BASE_SQL = `SELECT * FROM (
   SELECT k.id, k.code, k.product_id, p.name AS product, k.created_at, k.expires_at, k.redeemed_count, k.max_redemptions,
     CASE WHEN k.status = 'disabled' THEN 'disabled'
          WHEN k.redeemed_count >= k.max_redemptions THEN 'redeemed'
@@ -77,15 +77,23 @@ const KEYS_SQL = `SELECT * FROM (
     (SELECT string_agg(u.username, ', ') FROM redemptions r JOIN users u ON u.id = r.user_id WHERE r.key_id = k.id) AS redeemed_by,
     (SELECT max(r.created_at) FROM redemptions r WHERE r.key_id = k.id) AS redeemed_at
   FROM redeem_keys k JOIN products p ON p.id = k.product_id) t
-  WHERE ($1::text IS NULL OR state = $1) AND ($2::uuid IS NULL OR product_id = $2) AND ($3::text IS NULL OR code LIKE $3)
-  ORDER BY created_at DESC LIMIT $4`;
+  WHERE ($1::text IS NULL OR state = $1) AND ($2::uuid IS NULL OR product_id = $2) AND ($3::text IS NULL OR code LIKE $3)`;
 
-const keyArgs = (u: URL, limit: number) => [
+const KEYS_SQL = `${KEYS_BASE_SQL} ORDER BY created_at DESC LIMIT $4`;
+
+const keyFilterArgs = (u: URL) => [
   u.searchParams.get("state") || null,
   u.searchParams.get("product") || null,
   u.searchParams.get("q") ? `%${u.searchParams.get("q")!.toUpperCase().replace(/[^A-Z0-9]/g, "")}%` : null,
-  limit,
 ];
+
+const keyArgs = (u: URL, limit: number) => [...keyFilterArgs(u), limit];
+
+const parsePage = (u: URL, param = "page", defaultSize = 20) => {
+  const page = Math.max(1, Number(u.searchParams.get(param)) || 1);
+  const pageSize = Math.min(250, Math.max(1, Number(u.searchParams.get("pageSize")) || defaultSize));
+  return { page, pageSize, offset: (page - 1) * pageSize };
+};
 
 function buildPayloadFromBody(b: {
   payload?: string | null;
@@ -116,9 +124,9 @@ async function route(method: string, path: string, req: Request, body: Record<st
       return J({ admin });
 
     case "GET stats": {
-      const {
-        rows: [s],
-      } = await pool.query(`SELECT
+      const rp = parsePage(url, "recentPage", 20);
+      const [{ rows: [s] }, { rows: recent }, { rows: [rc] }] = await Promise.all([
+        pool.query(`SELECT
         (SELECT count(*) FROM users)::int customers,
         (SELECT count(*) FROM redeem_keys)::int keys_total,
         (SELECT count(*) FROM redeem_keys WHERE status = 'active' AND redeemed_count < max_redemptions AND (expires_at IS NULL OR expires_at > now()))::int keys_available,
@@ -128,18 +136,26 @@ async function route(method: string, path: string, req: Request, body: Record<st
         (SELECT count(*) FROM inventory WHERE status = 'available' AND (expires_at IS NULL OR expires_at > now()))::int stock_available,
         (SELECT count(*) FROM orders WHERE delivery_status = 'delivered')::int delivered,
         (SELECT count(*) FROM redemptions WHERE created_at >= date_trunc('day', now()))::int redeemed_today,
-        (SELECT count(*) FROM support_tickets WHERE status <> 'closed')::int open_tickets`);
-
-      const { rows: recent } = await pool.query(
-        `SELECT u.username, p.name AS product, r.created_at
-           FROM redemptions r
-           JOIN users u ON u.id = r.user_id
-           JOIN orders o ON o.id = r.order_id
-           JOIN products p ON p.id = o.product_id
-          ORDER BY r.created_at DESC
-          LIMIT 10`
-      );
-      return J({ ...s, recent });
+        (SELECT count(*) FROM support_tickets WHERE status <> 'closed')::int open_tickets`),
+        pool.query(
+          `SELECT u.username, p.name AS product, r.created_at
+             FROM redemptions r
+             JOIN users u ON u.id = r.user_id
+             JOIN orders o ON o.id = r.order_id
+             JOIN products p ON p.id = o.product_id
+            ORDER BY r.created_at DESC
+            LIMIT $1 OFFSET $2`,
+          [rp.pageSize, rp.offset]
+        ),
+        pool.query(`SELECT count(*)::int AS total FROM redemptions`),
+      ]);
+      return J({
+        ...s,
+        recent,
+        recentTotal: rc?.total ?? recent.length,
+        recentPage: rp.page,
+        recentPageSize: rp.pageSize,
+      });
     }
 
     case "POST upload": {
@@ -221,9 +237,11 @@ async function route(method: string, path: string, req: Request, body: Record<st
     case "GET stock": {
       const p = url.searchParams;
       const qRaw = p.get("q")?.trim() || null;
+      const q = qRaw ? qRaw.replace(/[%_\\]/g, "") : null;
       const prodFilter = p.get("product") || null;
       const statusFilter = p.get("status") || null;
-      const [{ rows }, { rows: summary }] = await Promise.all([
+      const pg = parsePage(url, "page", 20);
+      const [{ rows }, { rows: [cnt] }, { rows: summary }] = await Promise.all([
         pool.query(
           `SELECT i.id, i.product_id, pr.name AS product, i.status, i.instructions, i.notices, i.expires_at, i.created_at, i.assigned_at, u.username AS assigned_to
              FROM inventory i
@@ -239,8 +257,24 @@ async function route(method: string, path: string, req: Request, body: Record<st
                 OR COALESCE(i.instructions, '') ILIKE '%' || $3 || '%'
               )
             ORDER BY i.created_at DESC
-            LIMIT 250`,
-          [prodFilter, statusFilter, qRaw ? qRaw.replace(/[%_\\]/g, "") : null]
+            LIMIT $4 OFFSET $5`,
+          [prodFilter, statusFilter, q, pg.pageSize, pg.offset]
+        ),
+        pool.query(
+          `SELECT count(*)::int AS total
+             FROM inventory i
+             JOIN products pr ON pr.id = i.product_id
+             LEFT JOIN users u ON u.id = i.assigned_to
+            WHERE ($1::uuid IS NULL OR i.product_id = $1)
+              AND ($2::text IS NULL OR i.status = $2)
+              AND (
+                $3::text IS NULL
+                OR i.id::text ILIKE $3 || '%'
+                OR pr.name ILIKE '%' || $3 || '%'
+                OR COALESCE(u.username, '') ILIKE '%' || $3 || '%'
+                OR COALESCE(i.instructions, '') ILIKE '%' || $3 || '%'
+              )`,
+          [prodFilter, statusFilter, q]
         ),
         pool.query(
           `SELECT p.id, p.name, p.low_stock_threshold, p.delivery_order,
@@ -255,7 +289,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
             ORDER BY p.name ASC`
         ),
       ]);
-      return J({ rows, summary });
+      return J({ rows, summary, total: cnt?.total ?? rows.length, page: pg.page, pageSize: pg.pageSize });
     }
 
     case "GET stock/history": {
@@ -658,6 +692,68 @@ async function route(method: string, path: string, req: Request, body: Record<st
       return J({ count: r.rowCount });
     }
 
+    case "POST stock/bulk-delete-amount": {
+      const d = z
+        .object({
+          productId: uuid,
+          amount: z.number().int().min(1).max(50000),
+          scope: z.enum(["available", "disabled", "expired", "unused"]).default("available"),
+          order: z.enum(["oldest", "newest"]).default("oldest"),
+        })
+        .parse(body);
+
+      const scopeSql =
+        d.scope === "available"
+          ? `i.status = 'available' AND (i.expires_at IS NULL OR i.expires_at > now())`
+          : d.scope === "disabled"
+            ? `i.status = 'disabled'`
+            : d.scope === "expired"
+              ? `(i.status = 'expired' OR (i.status = 'available' AND i.expires_at <= now()))`
+              : `i.status <> 'assigned'`;
+
+      const orderDir = d.order === "newest" ? "DESC" : "ASC";
+
+      const db = await pool.connect();
+      let deleted = 0;
+      try {
+        await db.query("BEGIN");
+        const { rows: targets } = await db.query(
+          `SELECT i.id
+             FROM inventory i
+            WHERE i.product_id = $1
+              AND ${scopeSql}
+              AND i.status <> 'assigned'
+              AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.inventory_id = i.id)
+              AND NOT EXISTS (SELECT 1 FROM account_replacements a WHERE a.old_inventory_id = i.id OR a.new_inventory_id = i.id)
+            ORDER BY i.created_at ${orderDir}
+            LIMIT $2`,
+          [d.productId, d.amount]
+        );
+        if (targets.length > 0) {
+          const delRes = await db.query(`DELETE FROM inventory WHERE id = ANY($1::uuid[])`, [
+            targets.map((t) => t.id),
+          ]);
+          deleted = delRes.rowCount ?? 0;
+          if (deleted > 0) {
+            await logStockHistory(db, {
+              productId: d.productId,
+              adminId: admin.id,
+              action: "bulk_deleted",
+              delta: -deleted,
+              details: `Bulk deleted ${deleted} unused (${d.scope}, ${d.order} first) item(s)`,
+            });
+          }
+        }
+        await db.query("COMMIT");
+      } catch (e) {
+        await db.query("ROLLBACK").catch(() => {});
+        throw e;
+      } finally {
+        db.release();
+      }
+      return J({ count: deleted });
+    }
+
     case "POST stock/delete": {
       const d = ids.parse(body);
       const r = await pool.query(
@@ -682,6 +778,68 @@ async function route(method: string, path: string, req: Request, body: Record<st
         });
       }
       return J({ count: r.rowCount });
+    }
+
+    case "POST stock/bulk-delete-amount": {
+      const d = z
+        .object({
+          productId: uuid,
+          amount: z.number().int().min(1).max(50000),
+          scope: z.enum(["available", "disabled", "expired", "unused"]).default("available"),
+          order: z.enum(["oldest", "newest"]).default("oldest"),
+        })
+        .parse(body);
+
+      const scopeSql =
+        d.scope === "available"
+          ? `i.status = 'available' AND (i.expires_at IS NULL OR i.expires_at > now())`
+          : d.scope === "disabled"
+            ? `i.status = 'disabled'`
+            : d.scope === "expired"
+              ? `(i.status = 'expired' OR (i.status = 'available' AND i.expires_at <= now()))`
+              : `i.status <> 'assigned'`;
+
+      const orderDir = d.order === "newest" ? "DESC" : "ASC";
+
+      const db = await pool.connect();
+      let deleted = 0;
+      try {
+        await db.query("BEGIN");
+        const { rows: targets } = await db.query(
+          `SELECT i.id
+             FROM inventory i
+            WHERE i.product_id = $1
+              AND ${scopeSql}
+              AND i.status <> 'assigned'
+              AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.inventory_id = i.id)
+              AND NOT EXISTS (SELECT 1 FROM account_replacements a WHERE a.old_inventory_id = i.id OR a.new_inventory_id = i.id)
+            ORDER BY i.created_at ${orderDir}
+            LIMIT $2`,
+          [d.productId, d.amount]
+        );
+        if (targets.length > 0) {
+          const delRes = await db.query(`DELETE FROM inventory WHERE id = ANY($1::uuid[])`, [
+            targets.map((t) => t.id),
+          ]);
+          deleted = delRes.rowCount ?? 0;
+          if (deleted > 0) {
+            await logStockHistory(db, {
+              productId: d.productId,
+              adminId: admin.id,
+              action: "bulk_deleted",
+              delta: -deleted,
+              details: `Bulk deleted ${deleted} unused (${d.scope}, ${d.order} first) item(s)`,
+            });
+          }
+        }
+        await db.query("COMMIT");
+      } catch (e) {
+        await db.query("ROLLBACK").catch(() => {});
+        throw e;
+      } finally {
+        db.release();
+      }
+      return J({ count: deleted });
     }
 
     case "POST keys/generate": {
@@ -732,8 +890,15 @@ async function route(method: string, path: string, req: Request, body: Record<st
       return J({ count: made.size, codes: [...made].map(formatKeyCode) }, 201);
     }
 
-    case "GET keys":
-      return J({ rows: (await pool.query(KEYS_SQL, keyArgs(url, 250))).rows });
+    case "GET keys": {
+      const pg = parsePage(url, "page", 20);
+      const args = keyFilterArgs(url);
+      const [{ rows }, { rows: [cnt] }] = await Promise.all([
+        pool.query(`${KEYS_BASE_SQL} ORDER BY created_at DESC LIMIT $4 OFFSET $5`, [...args, pg.pageSize, pg.offset]),
+        pool.query(`SELECT count(*)::int AS total FROM (${KEYS_BASE_SQL}) cnt`, args),
+      ]);
+      return J({ rows, total: cnt?.total ?? rows.length, page: pg.page, pageSize: pg.pageSize });
+    }
 
     case "GET keys/export": {
       const { rows } = await pool.query(KEYS_SQL, keyArgs(url, 100000));
@@ -769,6 +934,68 @@ async function route(method: string, path: string, req: Request, body: Record<st
       return J({ count: r.rowCount });
     }
 
+    case "POST stock/bulk-delete-amount": {
+      const d = z
+        .object({
+          productId: uuid,
+          amount: z.number().int().min(1).max(50000),
+          scope: z.enum(["available", "disabled", "expired", "unused"]).default("available"),
+          order: z.enum(["oldest", "newest"]).default("oldest"),
+        })
+        .parse(body);
+
+      const scopeSql =
+        d.scope === "available"
+          ? `i.status = 'available' AND (i.expires_at IS NULL OR i.expires_at > now())`
+          : d.scope === "disabled"
+            ? `i.status = 'disabled'`
+            : d.scope === "expired"
+              ? `(i.status = 'expired' OR (i.status = 'available' AND i.expires_at <= now()))`
+              : `i.status <> 'assigned'`;
+
+      const orderDir = d.order === "newest" ? "DESC" : "ASC";
+
+      const db = await pool.connect();
+      let deleted = 0;
+      try {
+        await db.query("BEGIN");
+        const { rows: targets } = await db.query(
+          `SELECT i.id
+             FROM inventory i
+            WHERE i.product_id = $1
+              AND ${scopeSql}
+              AND i.status <> 'assigned'
+              AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.inventory_id = i.id)
+              AND NOT EXISTS (SELECT 1 FROM account_replacements a WHERE a.old_inventory_id = i.id OR a.new_inventory_id = i.id)
+            ORDER BY i.created_at ${orderDir}
+            LIMIT $2`,
+          [d.productId, d.amount]
+        );
+        if (targets.length > 0) {
+          const delRes = await db.query(`DELETE FROM inventory WHERE id = ANY($1::uuid[])`, [
+            targets.map((t) => t.id),
+          ]);
+          deleted = delRes.rowCount ?? 0;
+          if (deleted > 0) {
+            await logStockHistory(db, {
+              productId: d.productId,
+              adminId: admin.id,
+              action: "bulk_deleted",
+              delta: -deleted,
+              details: `Bulk deleted ${deleted} unused (${d.scope}, ${d.order} first) item(s)`,
+            });
+          }
+        }
+        await db.query("COMMIT");
+      } catch (e) {
+        await db.query("ROLLBACK").catch(() => {});
+        throw e;
+      } finally {
+        db.release();
+      }
+      return J({ count: deleted });
+    }
+
     case "POST keys/delete": {
       const r = await pool.query(`DELETE FROM redeem_keys WHERE id = ANY($1) AND redeemed_count = 0`, [
         ids.parse(body).ids,
@@ -776,19 +1003,86 @@ async function route(method: string, path: string, req: Request, body: Record<st
       return J({ count: r.rowCount });
     }
 
+    case "POST stock/bulk-delete-amount": {
+      const d = z
+        .object({
+          productId: uuid,
+          amount: z.number().int().min(1).max(50000),
+          scope: z.enum(["available", "disabled", "expired", "unused"]).default("available"),
+          order: z.enum(["oldest", "newest"]).default("oldest"),
+        })
+        .parse(body);
+
+      const scopeSql =
+        d.scope === "available"
+          ? `i.status = 'available' AND (i.expires_at IS NULL OR i.expires_at > now())`
+          : d.scope === "disabled"
+            ? `i.status = 'disabled'`
+            : d.scope === "expired"
+              ? `(i.status = 'expired' OR (i.status = 'available' AND i.expires_at <= now()))`
+              : `i.status <> 'assigned'`;
+
+      const orderDir = d.order === "newest" ? "DESC" : "ASC";
+
+      const db = await pool.connect();
+      let deleted = 0;
+      try {
+        await db.query("BEGIN");
+        const { rows: targets } = await db.query(
+          `SELECT i.id
+             FROM inventory i
+            WHERE i.product_id = $1
+              AND ${scopeSql}
+              AND i.status <> 'assigned'
+              AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.inventory_id = i.id)
+              AND NOT EXISTS (SELECT 1 FROM account_replacements a WHERE a.old_inventory_id = i.id OR a.new_inventory_id = i.id)
+            ORDER BY i.created_at ${orderDir}
+            LIMIT $2`,
+          [d.productId, d.amount]
+        );
+        if (targets.length > 0) {
+          const delRes = await db.query(`DELETE FROM inventory WHERE id = ANY($1::uuid[])`, [
+            targets.map((t) => t.id),
+          ]);
+          deleted = delRes.rowCount ?? 0;
+          if (deleted > 0) {
+            await logStockHistory(db, {
+              productId: d.productId,
+              adminId: admin.id,
+              action: "bulk_deleted",
+              delta: -deleted,
+              details: `Bulk deleted ${deleted} unused (${d.scope}, ${d.order} first) item(s)`,
+            });
+          }
+        }
+        await db.query("COMMIT");
+      } catch (e) {
+        await db.query("ROLLBACK").catch(() => {});
+        throw e;
+      } finally {
+        db.release();
+      }
+      return J({ count: deleted });
+    }
+
     case "GET customers": {
       const q = url.searchParams.get("q")?.trim();
-      const { rows } = await pool.query(
-        `SELECT u.id, u.username, u.email, u.status, u.created_at, u.last_login_at,
-                (SELECT count(*)::int FROM orders o WHERE o.user_id = u.id) AS orders,
-                (SELECT count(*)::int FROM account_replacements a WHERE a.user_id = u.id) AS replacements
-           FROM users u
-          WHERE $1::text IS NULL OR u.username ILIKE $1 OR u.email ILIKE $1
-          ORDER BY u.created_at DESC
-          LIMIT 200`,
-        [q ? `%${q.replace(/[%_\\]/g, "")}%` : null]
-      );
-      return J({ rows });
+      const pat = q ? `%${q.replace(/[%_\\]/g, "")}%` : null;
+      const pg = parsePage(url, "page", 20);
+      const [{ rows }, { rows: [cnt] }] = await Promise.all([
+        pool.query(
+          `SELECT u.id, u.username, u.email, u.status, u.created_at, u.last_login_at,
+                  (SELECT count(*)::int FROM orders o WHERE o.user_id = u.id) AS orders,
+                  (SELECT count(*)::int FROM account_replacements a WHERE a.user_id = u.id) AS replacements
+             FROM users u
+            WHERE $1::text IS NULL OR u.username ILIKE $1 OR u.email ILIKE $1
+            ORDER BY u.created_at DESC
+            LIMIT $2 OFFSET $3`,
+          [pat, pg.pageSize, pg.offset]
+        ),
+        pool.query(`SELECT count(*)::int AS total FROM users u WHERE $1::text IS NULL OR u.username ILIKE $1 OR u.email ILIKE $1`, [pat]),
+      ]);
+      return J({ rows, total: cnt?.total ?? rows.length, page: pg.page, pageSize: pg.pageSize });
     }
 
     case "GET customers/detail": {
@@ -835,31 +1129,41 @@ async function route(method: string, path: string, req: Request, body: Record<st
     }
 
     case "GET orders": {
-      const { rows } = await pool.query(
-        `SELECT o.id, o.created_at, o.delivery_status, u.username, p.name AS product,
-                (SELECT k.code FROM redemptions r JOIN redeem_keys k ON k.id = r.key_id WHERE r.order_id = o.id LIMIT 1) AS key_code,
-                (SELECT count(*)::int FROM account_replacements a WHERE a.order_id = o.id) AS replacements
-           FROM orders o
-           JOIN users u ON u.id = o.user_id
-           JOIN products p ON p.id = o.product_id
-          ORDER BY o.created_at DESC
-          LIMIT 250`
-      );
-      return J({ rows });
+      const pg = parsePage(url, "page", 20);
+      const [{ rows }, { rows: [cnt] }] = await Promise.all([
+        pool.query(
+          `SELECT o.id, o.created_at, o.delivery_status, u.username, p.name AS product,
+                  (SELECT k.code FROM redemptions r JOIN redeem_keys k ON k.id = r.key_id WHERE r.order_id = o.id LIMIT 1) AS key_code,
+                  (SELECT count(*)::int FROM account_replacements a WHERE a.order_id = o.id) AS replacements
+             FROM orders o
+             JOIN users u ON u.id = o.user_id
+             JOIN products p ON p.id = o.product_id
+            ORDER BY o.created_at DESC
+            LIMIT $1 OFFSET $2`,
+          [pg.pageSize, pg.offset]
+        ),
+        pool.query(`SELECT count(*)::int AS total FROM orders`),
+      ]);
+      return J({ rows, total: cnt?.total ?? rows.length, page: pg.page, pageSize: pg.pageSize });
     }
 
     case "GET replacements": {
-      const { rows } = await pool.query(
-        `SELECT a.id, a.order_id, a.old_inventory_id, a.new_inventory_id, a.reason, a.created_at,
-                u.username, p.name AS product
-           FROM account_replacements a
-           JOIN users u ON u.id = a.user_id
-           JOIN orders o ON o.id = a.order_id
-           JOIN products p ON p.id = o.product_id
-          ORDER BY a.created_at DESC
-          LIMIT 250`
-      );
-      return J({ rows });
+      const pg = parsePage(url, "page", 20);
+      const [{ rows }, { rows: [cnt] }] = await Promise.all([
+        pool.query(
+          `SELECT a.id, a.order_id, a.old_inventory_id, a.new_inventory_id, a.reason, a.created_at,
+                  u.username, p.name AS product
+             FROM account_replacements a
+             JOIN users u ON u.id = a.user_id
+             JOIN orders o ON o.id = a.order_id
+             JOIN products p ON p.id = o.product_id
+            ORDER BY a.created_at DESC
+            LIMIT $1 OFFSET $2`,
+          [pg.pageSize, pg.offset]
+        ),
+        pool.query(`SELECT count(*)::int AS total FROM account_replacements`),
+      ]);
+      return J({ rows, total: cnt?.total ?? rows.length, page: pg.page, pageSize: pg.pageSize });
     }
 
     case "GET support": {

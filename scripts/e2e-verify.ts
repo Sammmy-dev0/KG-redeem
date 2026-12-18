@@ -368,6 +368,31 @@ async function main() {
   assert.equal(histAfter.status, 200);
   assert.equal(histAfter.json.rows.length, histRes.json.rows.length - 1);
 
+  // Verify bulk delete by amount + 20-per-page pagination metadata across admin lists
+  const bulkDelAmt = await req("/api/admin/stock/bulk-delete-amount", {
+    cookie: adminCookie,
+    body: { productId, amount: 1, scope: "available", order: "oldest" },
+  });
+  assert.equal(bulkDelAmt.status, 200);
+  assert.equal(bulkDelAmt.json.count, 1);
+
+  for (const ep of [
+    `/api/admin/stock?product=${productId}&page=1&pageSize=20`,
+    "/api/admin/keys?page=1&pageSize=20",
+    "/api/admin/customers?page=1&pageSize=20",
+    "/api/admin/orders?page=1&pageSize=20",
+    "/api/admin/replacements?page=1&pageSize=20",
+  ]) {
+    const pr = await req(ep, { cookie: adminCookie });
+    assert.equal(pr.status, 200, `${ep} failed`);
+    assert.equal(typeof pr.json.total, "number");
+    assert.equal(pr.json.pageSize, 20);
+  }
+  const stPg = await req("/api/admin/stats?recentPage=1", { cookie: adminCookie });
+  assert.equal(stPg.status, 200);
+  assert.equal(typeof stPg.json.recentTotal, "number");
+  assert.equal(stPg.json.recentPageSize, 20);
+
   const exportRes = await req(`/api/admin/stock/export?product=${productId}`, { cookie: adminCookie });
   assert.equal(exportRes.status, 200);
   assert.ok(exportRes.text.includes("ID,Product,Status"));

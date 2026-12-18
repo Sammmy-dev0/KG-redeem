@@ -21,6 +21,7 @@ import VisualEditor from "./VisualEditor";
 import DeliveryInstructionsEditor from "./DeliveryInstructionsEditor";
 import ManageStockPanel from "./ManageStockPanel";
 import SupportAdminPanel from "./SupportAdminPanel";
+import AdminPagination from "./AdminPagination";
 
 async function api(path: string, body?: unknown) {
   const r = await fetch(
@@ -119,7 +120,8 @@ function ProductSelect({
 }
 
 function Overview() {
-  const { data: s, err } = useApi("stats");
+  const [recentPage, setRecentPage] = useState(1);
+  const { data: s, err } = useApi(`stats?recentPage=${recentPage}`);
   if (err) return <p className="text-red-600">{err}</p>;
   if (!s) return <div className="h-48 animate-pulse rounded-[20px] bg-white/10" />;
   const tiles: [string, number][] = [
@@ -145,8 +147,8 @@ function Overview() {
           </div>
         ))}
       </div>
-      <div className={card}>
-        <h2 className="mb-3 font-semibold">Recent Customer Activity</h2>
+      <div className={`${card} space-y-3`}>
+        <h2 className="font-semibold">Recent Customer Activity</h2>
         {s.recent.length === 0 ? (
           <p className="text-sm text-[#6b7280]">No redemptions yet.</p>
         ) : (
@@ -158,6 +160,12 @@ function Overview() {
             </p>
           ))
         )}
+        <AdminPagination
+          page={recentPage}
+          total={s.recentTotal ?? s.recent.length}
+          pageSize={s.recentPageSize ?? 20}
+          onPage={setRecentPage}
+        />
       </div>
     </div>
   );
@@ -478,8 +486,9 @@ function Keys() {
     status: "active",
   });
   const [f, setF] = useState({ state: "", product: "", q: "" });
+  const [page, setPage] = useState(1);
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
-  const { data, err, load } = useApi(`keys?${qs}`);
+  const { data, err, load } = useApi(`keys?${qs}${qs ? "&" : ""}page=${page}&pageSize=20`);
   const [sel, setSel] = useState<string[]>([]);
   const [made, setMade] = useState<string[]>([]);
   const { run, el } = useFlash();
@@ -624,7 +633,10 @@ function Keys() {
           <select
             className={inp}
             value={f.state}
-            onChange={(e) => setF({ ...f, state: e.target.value })}
+            onChange={(e) => {
+              setPage(1);
+              setF({ ...f, state: e.target.value });
+            }}
             aria-label="Status"
           >
             <option value="">All statuses</option>
@@ -632,12 +644,23 @@ function Keys() {
               <option key={s}>{s}</option>
             ))}
           </select>
-          <ProductSelect all prods={prods} value={f.product} onChange={(v) => setF({ ...f, product: v })} />
+          <ProductSelect
+            all
+            prods={prods}
+            value={f.product}
+            onChange={(v) => {
+              setPage(1);
+              setF({ ...f, product: v });
+            }}
+          />
           <input
             className={inp}
             placeholder="Search key"
             value={f.q}
-            onChange={(e) => setF({ ...f, q: e.target.value })}
+            onChange={(e) => {
+              setPage(1);
+              setF({ ...f, q: e.target.value });
+            }}
           />
           <span className="ml-auto flex flex-wrap gap-2">
             <button className={ghost} disabled={!sel.length} onClick={() => bulk("keys/status", { status: "active" }, "Activated")}>
@@ -697,6 +720,12 @@ function Keys() {
             </tbody>
           </table>
         </div>
+        <AdminPagination
+          page={page}
+          total={data?.total ?? (data?.rows?.length ?? 0)}
+          pageSize={data?.pageSize ?? 20}
+          onPage={setPage}
+        />
       </div>
     </div>
   );
@@ -704,7 +733,8 @@ function Keys() {
 
 function Customers() {
   const [q, setQ] = useState("");
-  const { data, err, load } = useApi(`customers?q=${encodeURIComponent(q)}`);
+  const [page, setPage] = useState(1);
+  const { data, err, load } = useApi(`customers?q=${encodeURIComponent(q)}&page=${page}&pageSize=20`);
   const [detail, setDetail] = useState<any | null>(null);
   const { run, el } = useFlash();
 
@@ -723,7 +753,10 @@ function Customers() {
           className={`${inp} w-full sm:w-80`}
           placeholder="Search username or email"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setPage(1);
+            setQ(e.target.value);
+          }}
         />
         {el}
         {err && <p className="text-red-600">{err}</p>}
@@ -783,6 +816,12 @@ function Customers() {
             </tbody>
           </table>
         </div>
+        <AdminPagination
+          page={page}
+          total={data?.total ?? (data?.rows?.length ?? 0)}
+          pageSize={data?.pageSize ?? 20}
+          onPage={setPage}
+        />
       </div>
 
       {detail && (
@@ -828,68 +867,86 @@ function Customers() {
 }
 
 function OrdersAndReplacements() {
-  const { data: orders, err } = useApi("orders");
-  const { data: reps } = useApi("replacements");
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [repsPage, setRepsPage] = useState(1);
+  const { data: orders, err } = useApi(`orders?page=${ordersPage}&pageSize=20`);
+  const { data: reps } = useApi(`replacements?page=${repsPage}&pageSize=20`);
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold text-white">Orders &amp; Replacements</h1>
-      <div className={`${card} overflow-x-auto`}>
-        <h2 className="mb-3 font-semibold">All Orders</h2>
+      <div className={`${card} space-y-3`}>
+        <h2 className="font-semibold">All Orders</h2>
         {err && <p className="text-red-600">{err}</p>}
-        <table className="w-full text-left text-sm">
-          <thead className="text-xs uppercase text-[#6b7280]">
-            <tr>
-              <th className="p-2">Order</th>
-              <th className="p-2">Customer</th>
-              <th className="p-2">Product</th>
-              <th className="p-2">Key</th>
-              <th className="p-2">Status</th>
-              <th className="p-2">Replacements</th>
-              <th className="p-2">Date</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(orders?.rows ?? []).map((o: any) => (
-              <tr key={o.id} className="border-t border-[#ecedec]">
-                <td className="p-2 font-mono text-xs">{o.id.slice(0, 8)}</td>
-                <td className="p-2">{o.username}</td>
-                <td className="p-2">{o.product}</td>
-                <td className="p-2 font-mono text-xs">{o.key_code?.match(/.{1,4}/g)?.join("-") ?? "Transfer"}</td>
-                <td className="p-2 capitalize">{o.delivery_status}</td>
-                <td className="p-2">{o.replacements}</td>
-                <td className="p-2">{new Date(o.created_at).toLocaleString()}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="text-xs uppercase text-[#6b7280]">
+              <tr>
+                <th className="p-2">Order</th>
+                <th className="p-2">Customer</th>
+                <th className="p-2">Product</th>
+                <th className="p-2">Key</th>
+                <th className="p-2">Status</th>
+                <th className="p-2">Replacements</th>
+                <th className="p-2">Date</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {(orders?.rows ?? []).map((o: any) => (
+                <tr key={o.id} className="border-t border-[#ecedec]">
+                  <td className="p-2 font-mono text-xs">{o.id.slice(0, 8)}</td>
+                  <td className="p-2">{o.username}</td>
+                  <td className="p-2">{o.product}</td>
+                  <td className="p-2 font-mono text-xs">{o.key_code?.match(/.{1,4}/g)?.join("-") ?? "Transfer"}</td>
+                  <td className="p-2 capitalize">{o.delivery_status}</td>
+                  <td className="p-2">{o.replacements}</td>
+                  <td className="p-2">{new Date(o.created_at).toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <AdminPagination
+          page={ordersPage}
+          total={orders?.total ?? (orders?.rows?.length ?? 0)}
+          pageSize={orders?.pageSize ?? 20}
+          onPage={setOrdersPage}
+        />
       </div>
 
-      <div className={`${card} overflow-x-auto`}>
-        <h2 className="mb-3 font-semibold">Account Replacement Log</h2>
-        <table className="w-full text-left text-sm">
-          <thead className="text-xs uppercase text-[#6b7280]">
-            <tr>
-              <th className="p-2">Date</th>
-              <th className="p-2">Customer</th>
-              <th className="p-2">Product</th>
-              <th className="p-2">Old Stock</th>
-              <th className="p-2">New Stock</th>
-              <th className="p-2">Reason</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(reps?.rows ?? []).map((r: any) => (
-              <tr key={r.id} className="border-t border-[#ecedec]">
-                <td className="p-2">{new Date(r.created_at).toLocaleString()}</td>
-                <td className="p-2">{r.username}</td>
-                <td className="p-2">{r.product}</td>
-                <td className="p-2 font-mono text-xs">{r.old_inventory_id.slice(0, 8)}</td>
-                <td className="p-2 font-mono text-xs">{r.new_inventory_id.slice(0, 8)}</td>
-                <td className="p-2 text-xs text-[#6b7280]">{r.reason ?? "—"}</td>
+      <div className={`${card} space-y-3`}>
+        <h2 className="font-semibold">Account Replacement Log</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="text-xs uppercase text-[#6b7280]">
+              <tr>
+                <th className="p-2">Date</th>
+                <th className="p-2">Customer</th>
+                <th className="p-2">Product</th>
+                <th className="p-2">Old Stock</th>
+                <th className="p-2">New Stock</th>
+                <th className="p-2">Reason</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {(reps?.rows ?? []).map((r: any) => (
+                <tr key={r.id} className="border-t border-[#ecedec]">
+                  <td className="p-2">{new Date(r.created_at).toLocaleString()}</td>
+                  <td className="p-2">{r.username}</td>
+                  <td className="p-2">{r.product}</td>
+                  <td className="p-2 font-mono text-xs">{r.old_inventory_id.slice(0, 8)}</td>
+                  <td className="p-2 font-mono text-xs">{r.new_inventory_id.slice(0, 8)}</td>
+                  <td className="p-2 text-xs text-[#6b7280]">{r.reason ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <AdminPagination
+          page={repsPage}
+          total={reps?.total ?? (reps?.rows?.length ?? 0)}
+          pageSize={reps?.pageSize ?? 20}
+          onPage={setRepsPage}
+        />
       </div>
     </div>
   );

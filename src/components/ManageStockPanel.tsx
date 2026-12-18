@@ -15,6 +15,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import AdminPagination from "./AdminPagination";
 
 type FlashFn = (fn: () => Promise<string | void>) => void;
 
@@ -119,11 +120,21 @@ export default function ManageStockPanel({
     if (initialProductId) setFilters((prev) => ({ ...prev, product: initialProductId }));
   }, [initialProductId]);
 
-  const [stockData, setStockData] = useState<{ rows: any[]; summary: any[] } | null>(null);
+  const [stockData, setStockData] = useState<{
+    rows: any[];
+    summary: any[];
+    total?: number;
+    page?: number;
+    pageSize?: number;
+  } | null>(null);
+  const [page, setPage] = useState(1);
   const [historyRows, setHistoryRows] = useState<any[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [sel, setSel] = useState<string[]>([]);
   const [historySel, setHistorySel] = useState<string[]>([]);
+  const [bulkDelScope, setBulkDelScope] = useState<"available" | "disabled" | "expired" | "unused">("available");
+  const [bulkDelOrder, setBulkDelOrder] = useState<"oldest" | "newest">("oldest");
+  const [customDelQty, setCustomDelQty] = useState("");
   const [editItem, setEditItem] = useState<any | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState>(null);
   const [flash, setFlash] = useState<{ ok: boolean; t: string } | null>(null);
@@ -140,15 +151,17 @@ export default function ManageStockPanel({
   const loadStock = useCallback(async () => {
     setLoadingList(true);
     try {
-      const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v)).toString();
-      const d = await adminApi(`stock?${qs}`);
+      const sp = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
+      sp.set("page", String(page));
+      sp.set("pageSize", "20");
+      const d = await adminApi(`stock?${sp.toString()}`);
       setStockData(d);
     } catch (e: unknown) {
       setFlash({ ok: false, t: (e as Error).message });
     } finally {
       setLoadingList(false);
     }
-  }, [filters]);
+  }, [filters, page]);
 
   const loadHistory = useCallback(async () => {
     try {
@@ -282,6 +295,63 @@ export default function ManageStockPanel({
           setSel([]);
           await refreshAll();
           return `Deleted ${d.count} unused stock item(s)`;
+        });
+      },
+    });
+  };
+
+  const targetDeletePid = filters.product || activePid;
+  const targetDeleteProd = products.find((p) => p.id === targetDeletePid);
+  const targetSummary = (stockData?.summary ?? []).find((s: any) => s.id === targetDeletePid);
+  const eligibleDeleteCount = targetSummary
+    ? bulkDelScope === "available"
+      ? Number(targetSummary.available || 0)
+      : bulkDelScope === "disabled"
+        ? Number(targetSummary.disabled || 0)
+        : bulkDelScope === "expired"
+          ? Number(targetSummary.expired || 0)
+          : Number(targetSummary.available || 0) +
+            Number(targetSummary.disabled || 0) +
+            Number(targetSummary.expired || 0)
+    : 0;
+
+  const requestDeleteByAmount = (requestedQty: number) => {
+    if (!targetDeletePid) return;
+    if (!Number.isFinite(requestedQty) || requestedQty < 1 || requestedQty > 50000) {
+      setFlash({ ok: false, t: "Enter a valid amount between 1 and 50,000." });
+      return;
+    }
+    if (eligibleDeleteCount <= 0) {
+      setFlash({
+        ok: false,
+        t: `No ${bulkDelScope} unused stock available to delete for ${targetDeleteProd?.name ?? "this product"}.`,
+      });
+      return;
+    }
+    const actual = Math.min(requestedQty, eligibleDeleteCount);
+    setConfirmDialog({
+      title: `Delete ${actual.toLocaleString()} unused stock item(s)?`,
+      body: `You requested ${requestedQty.toLocaleString()}. Up to ${actual.toLocaleString()} ${bulkDelScope} item(s) (${
+        bulkDelOrder === "oldest" ? "oldest first" : "newest first"
+      }) will be permanently removed from ${
+        targetDeleteProd?.name ?? "this product"
+      }. Sold/assigned items remain untouched.`,
+      confirmLabel: `Delete ${actual.toLocaleString()} Item(s)`,
+      danger: true,
+      onConfirm: () => {
+        setConfirmDialog(null);
+        runFlash(async () => {
+          const d = await adminApi("stock/bulk-delete-amount", {
+            productId: targetDeletePid,
+            amount: requestedQty,
+            scope: bulkDelScope,
+            order: bulkDelOrder,
+          });
+          setSel([]);
+          setCustomDelQty("");
+          setPage(1);
+          await refreshAll();
+          return `Deleted ${d.count.toLocaleString()} unused stock item(s)`;
         });
       },
     });
@@ -732,7 +802,7 @@ export default function ManageStockPanel({
                 viewTab === "items" ? "bg-[#151717] text-white" : "text-[#6b7280] hover:text-[#151717]"
               }`}
             >
-              <Boxes className="h-4 w-4" /> Stock Items ({stockData?.rows?.length ?? 0})
+              <Boxes className="h-4 w-4" /> Stock Items ({(stockData?.total ?? stockData?.rows?.length ?? 0).toLocaleString()})
             </button>
             <button
               type="button"
@@ -757,7 +827,10 @@ export default function ManageStockPanel({
                 <select
                   aria-label="Filter product"
                   value={filters.product}
-                  onChange={(e) => setFilters({ ...filters, product: e.target.value })}
+                  onChange={(e) => {
+                    setPage(1);
+                    setFilters({ ...filters, product: e.target.value });
+                  }}
                   className={inp}
                 >
                   <option value="">All products</option>
@@ -771,7 +844,10 @@ export default function ManageStockPanel({
               <select
                 aria-label="Filter status"
                 value={filters.status}
-                onChange={(e) => setFilters({ ...filters, status: e.target.value })}
+                onChange={(e) => {
+                  setPage(1);
+                  setFilters({ ...filters, status: e.target.value });
+                }}
                 className={inp}
               >
                 <option value="">All statuses</option>
@@ -785,7 +861,10 @@ export default function ManageStockPanel({
                 <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#6b7280]" />
                 <input
                   value={filters.q}
-                  onChange={(e) => setFilters({ ...filters, q: e.target.value })}
+                  onChange={(e) => {
+                    setPage(1);
+                    setFilters({ ...filters, q: e.target.value });
+                  }}
                   placeholder="Search ID, product, assigned user, or note..."
                   className={`${inp} w-full pl-9`}
                 />
@@ -937,6 +1016,90 @@ export default function ManageStockPanel({
                   No stock items match these filters yet.
                 </p>
               )}
+            </div>
+
+            <AdminPagination
+              page={page}
+              total={stockData?.total ?? 0}
+              pageSize={20}
+              onPage={setPage}
+            />
+
+            {/* Bulk Delete Unused Stock by Amount (100 / 500 / 5,000 / Custom) */}
+            <div className="space-y-3 rounded-[16px] border border-red-200 bg-red-50/40 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-red-900">
+                    Bulk Delete Unused Stock {targetDeleteProd ? `(${targetDeleteProd.name})` : ""}
+                  </h3>
+                  <p className="text-xs text-red-700/80">
+                    Sold / assigned accounts are protected and never deleted. Only unused stock is removed.
+                  </p>
+                </div>
+                <span className="rounded-full border border-red-200 bg-white px-3 py-1 text-xs font-semibold text-red-700">
+                  {eligibleDeleteCount.toLocaleString()} eligible to delete
+                </span>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs">
+                  <span className="mb-1 block font-medium text-[#3f3f46]">Which unused stock to delete</span>
+                  <select
+                    value={bulkDelScope}
+                    onChange={(e) => setBulkDelScope(e.target.value as any)}
+                    className={`${inp} w-full`}
+                  >
+                    <option value="available">Available only</option>
+                    <option value="disabled">Disabled only</option>
+                    <option value="expired">Expired only</option>
+                    <option value="unused">All unused (Available + Disabled + Expired)</option>
+                  </select>
+                </label>
+                <label className="block text-xs">
+                  <span className="mb-1 block font-medium text-[#3f3f46]">Deletion order</span>
+                  <select
+                    value={bulkDelOrder}
+                    onChange={(e) => setBulkDelOrder(e.target.value as any)}
+                    className={`${inp} w-full`}
+                  >
+                    <option value="oldest">Oldest added first (FIFO)</option>
+                    <option value="newest">Newest added first (LIFO)</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {[100, 500, 5000].map((qty) => (
+                  <button
+                    key={qty}
+                    type="button"
+                    disabled={eligibleDeleteCount === 0}
+                    onClick={() => requestDeleteByAmount(qty)}
+                    className="rounded-[10px] border border-red-300 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-600 hover:text-white disabled:opacity-40"
+                  >
+                    Delete {qty.toLocaleString()}
+                  </button>
+                ))}
+                <div className="flex items-center gap-2 sm:ml-auto">
+                  <input
+                    type="number"
+                    min={1}
+                    max={50000}
+                    value={customDelQty}
+                    onChange={(e) => setCustomDelQty(e.target.value)}
+                    placeholder="Custom amount..."
+                    className={`${inp} w-36`}
+                  />
+                  <button
+                    type="button"
+                    disabled={eligibleDeleteCount === 0}
+                    onClick={() => requestDeleteByAmount(Number(customDelQty))}
+                    className="rounded-[10px] bg-red-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-40"
+                  >
+                    Delete Custom
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         ) : (
