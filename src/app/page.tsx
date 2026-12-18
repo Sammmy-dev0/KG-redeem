@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { KeyRound } from "lucide-react";
+import { RefreshCw, ShieldCheck, Zap } from "lucide-react";
 import { getSessionUser } from "@/lib/auth";
 import { getAdmin } from "@/lib/admin";
 import { getSiteSettings } from "@/lib/settings";
 import { getDefaultHomeTree, getPageTree, listCustomNavLinks } from "@/lib/editor";
 import PageRenderer from "@/components/PageRenderer";
 import LandingMenu from "@/components/LandingMenu";
+import MarketplacePreviewWidget from "@/components/MarketplacePreviewWidget";
 
 export const dynamic = "force-dynamic";
 
@@ -26,11 +27,13 @@ export default async function HomePage({
   }
 
   const settings = await getSiteSettings();
-  const tree = (await getPageTree("home", useDraft, settings)) ?? getDefaultHomeTree(settings.site_name, settings.description);
   const customLinks = await listCustomNavLinks();
+  const draftTree = useDraft
+    ? (await getPageTree("home", true, settings)) ?? getDefaultHomeTree(settings.site_name, settings.description)
+    : null;
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[var(--vault-bg)] via-[var(--vault-secondary)] to-[var(--vault-bg)] text-[#F5F7F5]">
+    <div className="min-h-screen bg-[#040406] text-white selection:bg-white selection:text-black">
       {useDraft && (
         <div className="bg-[#2d79f3] px-4 py-2 text-center text-xs font-semibold text-white">
           Preview Mode (Draft) — Only visible to administrators.{" "}
@@ -41,63 +44,206 @@ export default async function HomePage({
       )}
 
       {settings.banner_text && (
-        <div className="border-b border-[var(--vault-accent)]/20 bg-[var(--vault-accent)]/10 px-4 py-2 text-center text-xs font-medium text-[var(--vault-accent)]">
+        <div className="border-b border-white/10 bg-white/5 px-4 py-2 text-center text-xs font-medium text-zinc-200">
           {settings.banner_text}
         </div>
       )}
 
-      <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-5 sm:px-6">
-        <div className="flex items-center gap-3">
-          {settings.logo_url ? (
-            <img src={settings.logo_url} alt={settings.site_name} className="h-9 w-9 rounded-xl object-cover" />
-          ) : (
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--vault-accent)]/15 text-[var(--vault-accent)]">
-              <KeyRound className="h-5 w-5" />
-            </div>
-          )}
-          <span className="text-xl font-bold tracking-tight text-[var(--vault-accent)]">{settings.site_name}</span>
-        </div>
+      {/* Header Navigation (Landing page: clean site title without logo mark, no Admin Panel link) */}
+      <header className="relative z-30 mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-5 sm:px-8">
+        <Link href="/" className="text-lg font-bold tracking-tight text-white">
+          {settings.site_name}
+        </Link>
 
         {/* Mobile & Tablet (< 1024px): Animated Hamburger Menu */}
         <div className="lg:hidden">
-          <LandingMenu customLinks={customLinks} />
+          <LandingMenu customLinks={customLinks} showAdmin={false} />
         </div>
 
-        {/* PC / Desktop (>= 1024px): Original inline navigation buttons */}
-        <div className="hidden flex-wrap items-center gap-3 lg:flex">
+        {/* PC / Desktop (>= 1024px): Clean Login + Sign up pills */}
+        <nav className="hidden items-center gap-3 text-sm lg:flex">
           {customLinks.map((c) => (
-            <Link key={c.page_key} href={c.slug} className="text-sm text-[#A5B5A9] transition hover:text-white">
+            <Link key={c.page_key} href={c.slug} className="px-2 py-1.5 text-zinc-400 transition hover:text-white">
               {c.title}
             </Link>
           ))}
-          <Link
-            href="/admin"
-            className="rounded-xl border border-white/15 px-3.5 py-2 text-sm font-medium text-[#A5B5A9] transition hover:bg-white/5 hover:text-white"
-          >
-            Admin Panel
-          </Link>
-          <Link
-            href="/login"
-            className="rounded-xl border border-white/15 px-4 py-2 text-sm font-medium text-[#F5F7F5] transition hover:bg-white/5"
-          >
+          <Link href="/login" className="px-3 py-1.5 font-medium text-zinc-200 transition hover:text-white">
             Log in
           </Link>
           <Link
             href="/signup"
-            className="rounded-xl bg-[var(--vault-accent)] px-4 py-2 text-sm font-semibold text-[#071B10] transition hover:brightness-110"
+            className="rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-black transition hover:bg-zinc-200"
           >
             Sign up
           </Link>
-        </div>
+        </nav>
       </header>
 
       <main>
-        <PageRenderer tree={tree} enhanceLandingBoxes />
+        {useDraft && draftTree ? (
+          <PageRenderer tree={draftTree} enhanceLandingBoxes />
+        ) : (
+          <>
+            {/* Hero Section (Framer-inspired dark asymmetric stage) */}
+            <section className="relative overflow-hidden border-b border-white/10">
+              {/* Tilted Dark UI Graphic Backdrop (in background on both Mobile & Desktop) */}
+              <div
+                aria-hidden="true"
+                className="hero-stage pointer-events-none absolute inset-0 overflow-hidden opacity-80 sm:opacity-85"
+              >
+                <div className="hero-tilt-ui absolute -right-28 top-12 w-[460px] max-w-none select-none sm:-right-12 sm:top-4 sm:w-[760px] lg:right-4 lg:top-0 lg:w-[880px]">
+                  <div className="mb-4 ml-12 flex w-fit items-center gap-4 rounded-2xl border border-white/15 bg-[#121216]/95 px-4 py-2.5 text-xs font-medium text-zinc-300 shadow-2xl sm:mb-6 sm:ml-28 sm:gap-6 sm:px-6 sm:py-3.5 sm:text-sm">
+                    <span className="flex items-center gap-1.5 text-white">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-md bg-white/15 text-[10px] sm:h-6 sm:w-6 sm:text-xs">
+                        ▶
+                      </span>
+                      Redeem
+                    </span>
+                    <span className="flex items-center gap-1.5 text-zinc-400">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-md bg-white/10 text-[10px] sm:h-6 sm:w-6 sm:text-xs">
+                        ⊞
+                      </span>
+                      Inventory
+                    </span>
+                    <span className="flex items-center gap-1.5 text-zinc-400">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-md bg-white/10 text-[10px] sm:h-6 sm:w-6 sm:text-xs">
+                        ◈
+                      </span>
+                      Delivery
+                    </span>
+                  </div>
+
+                  <div className="ml-8 rounded-3xl border border-white/15 bg-gradient-to-br from-[#16161b]/95 to-[#0c0c10]/95 p-4 shadow-2xl sm:ml-12 sm:p-6">
+                    <div className="inline-flex rounded-xl border border-white/10 bg-black/50 p-1 text-xs sm:text-sm">
+                      <span className="rounded-lg bg-white/15 px-3.5 py-1.5 font-medium text-white shadow sm:px-5 sm:py-2">
+                        Deliverables
+                      </span>
+                      <span className="px-3.5 py-1.5 text-zinc-500 sm:px-5 sm:py-2">Inventory</span>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-2 gap-3 sm:mt-6 sm:gap-4">
+                      <div className="rounded-2xl border border-white/10 bg-black/45 p-3 sm:p-4">
+                        <p className="text-[11px] text-zinc-500 sm:text-xs">Activation Key</p>
+                        <p className="mt-1 truncate font-mono text-[11px] tracking-wider text-zinc-200 sm:mt-1.5 sm:text-sm sm:tracking-widest">
+                          XXXX-XXXX-XXXX-XXXX
+                        </p>
+                      </div>
+                      <div className="rounded-2xl border border-white/10 bg-black/45 p-3 sm:p-4">
+                        <p className="text-[11px] text-zinc-500 sm:text-xs">Instant Delivery</p>
+                        <p className="mt-1 text-xs font-medium text-emerald-400 sm:mt-1.5 sm:text-sm">
+                          ● Active · 1.2s
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 hidden rounded-2xl border border-white/10 bg-black/35 p-4 text-xs text-zinc-500 sm:block">
+                      Encrypted Access Credentials · Self-Service Replacement Ready
+                    </div>
+                  </div>
+                </div>
+
+                <div className="hero-vignette absolute inset-0" />
+              </div>
+
+              {/* Hero Foreground Content */}
+              <div className="relative z-10 mx-auto max-w-6xl px-5 pb-20 pt-12 sm:px-8 sm:py-28 lg:py-36">
+                <div className="max-w-xl space-y-5 sm:space-y-6">
+                  <div className="inline-flex items-center gap-2.5 text-xs sm:text-sm">
+                    <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white">
+                      NEW
+                    </span>
+                    <span className="text-zinc-300">Instant automated delivery is live.</span>
+                  </div>
+
+                  <h1 className="text-4xl font-bold tracking-tight text-white sm:text-6xl lg:text-[68px] lg:leading-[1.03]">
+                    Your Key.
+                    <br />
+                    Your Access.
+                  </h1>
+
+                  <p className="max-w-md text-sm leading-relaxed text-zinc-400 sm:text-lg">
+                    Redeem your activation key and access your digital products in seconds.
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <Link
+                      href="/signup"
+                      className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-semibold text-black shadow-lg shadow-white/10 transition hover:bg-zinc-200 active:scale-[0.98]"
+                    >
+                      Redeem a Key <span aria-hidden="true">→</span>
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Feature Cards (Hover-only Frutiger shimmer) */}
+            <section className="mx-auto max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
+              <div className="grid gap-5 md:grid-cols-3">
+                <div className="frutiger-box rounded-3xl border border-white/10 bg-gradient-to-b from-[#131318] to-[#0a0a0d] p-6">
+                  <div aria-hidden="true" className="frutiger-layer frutiger-top-glow" />
+                  <div aria-hidden="true" className="frutiger-layer frutiger-bottom-glow" />
+                  <div className="space-y-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-400/25 bg-emerald-500/10 text-emerald-400">
+                      <Zap className="h-5 w-5" />
+                    </div>
+                    <h2 className="text-lg font-semibold text-white">Fast Delivery</h2>
+                    <p className="text-sm leading-relaxed text-zinc-400">
+                      Atomic database transactions verify your 16-character key and deliver your product in seconds.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="frutiger-box rounded-3xl border border-white/10 bg-gradient-to-b from-[#131318] to-[#0a0a0d] p-6">
+                  <div aria-hidden="true" className="frutiger-layer frutiger-top-glow" />
+                  <div aria-hidden="true" className="frutiger-layer frutiger-bottom-glow" />
+                  <div className="space-y-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-white">
+                      <ShieldCheck className="h-5 w-5" />
+                    </div>
+                    <h2 className="text-lg font-semibold text-white">Encrypted Vault</h2>
+                    <p className="text-sm leading-relaxed text-zinc-400">
+                      Account credentials stay encrypted at rest and are revealed strictly inside your personal inventory.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="frutiger-box rounded-3xl border border-white/10 bg-gradient-to-b from-[#131318] to-[#0a0a0d] p-6">
+                  <div aria-hidden="true" className="frutiger-layer frutiger-top-glow" />
+                  <div aria-hidden="true" className="frutiger-layer frutiger-bottom-glow" />
+                  <div className="space-y-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-white">
+                      <RefreshCw className="h-5 w-5" />
+                    </div>
+                    <h2 className="text-lg font-semibold text-white">Self-Service Replacements</h2>
+                    <p className="text-sm leading-relaxed text-zinc-400">
+                      Manage your inventory, request instant stock replacements when needed, or transfer entitlements cleanly.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Available Products */}
+            <section className="mx-auto max-w-6xl px-5 pb-20 sm:px-8">
+              <div className="mb-8 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">Catalog</p>
+                  <h2 className="mt-1 text-2xl font-bold text-white">Available products</h2>
+                </div>
+                <Link href="/signup" className="text-xs font-medium text-zinc-400 transition hover:text-white">
+                  Sign up to redeem →
+                </Link>
+              </div>
+              <MarketplacePreviewWidget />
+            </section>
+          </>
+        )}
       </main>
 
-      <footer className="border-t border-white/10 py-6 text-center text-xs text-[#A5B5A9]">
+      <footer className="border-t border-white/10 py-6 text-center text-xs text-zinc-500">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-6 px-4">
-          <span>{settings.site_name}</span>
+          <span className="text-zinc-300">{settings.site_name}</span>
           <Link href="/terms" className="hover:text-white">
             Terms &amp; Conditions
           </Link>

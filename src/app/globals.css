@@ -238,3 +238,34 @@ body {
 .frutiger-box:active::after {
   box-shadow: inset 0 3px 12px -2px rgba(0, 0, 0, 0.72);
 }
+
+/* Framer-inspired landing page hero backdrop stage */
+.hero-stage {
+  perspective: 1200px;
+}
+
+.hero-tilt-ui {
+  transform: rotate(-13deg) skewX(6deg) scale(0.9);
+  transform-origin: center center;
+}
+
+@media (min-width: 640px) {
+  .hero-tilt-ui {
+    transform: rotate(-13deg) skewX(6deg) scale(1.06);
+  }
+}
+
+.hero-vignette {
+  background:
+    radial-gradient(ellipse 75% 75% at 22% 46%, rgba(4, 4, 6, 0.94) 24%, rgba(4, 4, 6, 0.65) 56%, rgba(4, 4, 6, 0.14) 88%),
+    linear-gradient(180deg, #040406 0%, transparent 18%, transparent 78%, #040406 100%);
+}
+
+@media (min-width: 640px) {
+  .hero-vignette {
+    background:
+      radial-gradient(ellipse 68% 68% at 28% 50%, #040406 28%, rgba(4, 4, 6, 0.82) 56%, rgba(4, 4, 6, 0.18) 86%),
+      linear-gradient(180deg, #040406 0%, transparent 18%, transparent 78%, #040406 100%),
+      linear-gradient(90deg, #040406 0%, transparent 32%, transparent 88%, #040406 100%);
+  }
+}

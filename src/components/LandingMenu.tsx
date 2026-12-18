@@ -9,7 +9,13 @@ type CustomLink = {
   slug: string;
 };
 
-export default function LandingMenu({ customLinks = [] }: { customLinks?: CustomLink[] }) {
+export default function LandingMenu({
+  customLinks = [],
+  showAdmin = true,
+}: {
+  customLinks?: CustomLink[];
+  showAdmin?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string>("signup");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -80,30 +86,34 @@ export default function LandingMenu({ customLinks = [] }: { customLinks?: Custom
             : "pointer-events-none invisible -translate-y-2 scale-95 opacity-0"
         }`}
       >
-        <input
-          type="radio"
-          name="cir-nav-tab"
-          checked={selected === "admin"}
-          onChange={() => setSelected("admin")}
-          className="cir-tabs__r"
-          tabIndex={-1}
-          aria-hidden="true"
-        />
-        <Link
-          href="/admin"
-          role="menuitem"
-          tabIndex={open ? 0 : -1}
-          onMouseEnter={() => setSelected("admin")}
-          onClick={() => {
-            setSelected("admin");
-            setOpen(false);
-          }}
-          style={itemMotion(35)}
-          className={`cir-tabs__t ${open ? "translate-x-0 opacity-100" : "translate-x-2 opacity-0"}`}
-        >
-          <ShieldCheck className="h-4 w-4 shrink-0" />
-          <span>Admin Panel</span>
-        </Link>
+        {showAdmin && (
+          <>
+            <input
+              type="radio"
+              name="cir-nav-tab"
+              checked={selected === "admin"}
+              onChange={() => setSelected("admin")}
+              className="cir-tabs__r"
+              tabIndex={-1}
+              aria-hidden="true"
+            />
+            <Link
+              href="/admin"
+              role="menuitem"
+              tabIndex={open ? 0 : -1}
+              onMouseEnter={() => setSelected("admin")}
+              onClick={() => {
+                setSelected("admin");
+                setOpen(false);
+              }}
+              style={itemMotion(35)}
+              className={`cir-tabs__t ${open ? "translate-x-0 opacity-100" : "translate-x-2 opacity-0"}`}
+            >
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+              <span>Admin Panel</span>
+            </Link>
+          </>
+        )}
 
         <input
           type="radio"
