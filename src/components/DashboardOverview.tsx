@@ -84,35 +84,6 @@ export default function DashboardOverview({
         ))}
       </section>
 
-      {/* Recent Transactions */}
-      <section className={`${card} p-6`}>
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Recent Transactions</h2>
-          <Link href="/dashboard/orders" className="inline-flex items-center gap-1 text-xs text-[var(--vault-accent)] hover:underline">
-            All orders <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
-        {data === null ? (
-          <div className="mt-4 h-20 animate-pulse rounded-2xl bg-[var(--vault-bg)]" />
-        ) : data.recentTransactions.length === 0 ? (
-          <p className="mt-3 text-sm text-[#A5B5A9]">No transactions yet. Redeem your first key above.</p>
-        ) : (
-          <div className="mt-3 divide-y divide-white/5 text-sm">
-            {data.recentTransactions.map((tx) => (
-              <div key={tx.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <span className="font-medium text-white">{tx.product_name}</span>
-                <div className="flex items-center gap-3 text-xs">
-                  <span className="rounded-full bg-[var(--vault-accent)]/15 px-2.5 py-0.5 capitalize text-[var(--vault-accent)]">
-                    {tx.delivery_status}
-                  </span>
-                  <span className="text-[#A5B5A9]">{new Date(tx.created_at).toLocaleString()}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
       {/* Your accounts */}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-3">
@@ -197,6 +168,35 @@ export default function DashboardOverview({
                 </Link>
               );
             })}
+          </div>
+        )}
+      </section>
+
+      {/* Recent Transactions */}
+      <section className={`${card} p-6`}>
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">Recent Transactions</h2>
+          <Link href="/dashboard/orders" className="inline-flex items-center gap-1 text-xs text-[var(--vault-accent)] hover:underline">
+            All orders <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+        {data === null ? (
+          <div className="mt-4 h-20 animate-pulse rounded-2xl bg-[var(--vault-bg)]" />
+        ) : data.recentTransactions.length === 0 ? (
+          <p className="mt-3 text-sm text-[#A5B5A9]">No transactions yet. Redeem your first key above.</p>
+        ) : (
+          <div className="mt-3 divide-y divide-white/5 text-sm">
+            {data.recentTransactions.map((tx) => (
+              <div key={tx.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <span className="font-medium text-white">{tx.product_name}</span>
+                <div className="flex items-center gap-3 text-xs">
+                  <span className="rounded-full bg-[var(--vault-accent)]/15 px-2.5 py-0.5 capitalize text-[var(--vault-accent)]">
+                    {tx.delivery_status}
+                  </span>
+                  <span className="text-[#A5B5A9]">{new Date(tx.created_at).toLocaleString()}</span>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </section>
