@@ -357,6 +357,17 @@ async function main() {
   assert.equal(histRes.status, 200);
   assert.ok(histRes.json.rows.length >= 2);
 
+  const histDel = await req("/api/admin/stock/history/delete", {
+    cookie: adminCookie,
+    body: { ids: [histRes.json.rows[0].id] },
+  });
+  assert.equal(histDel.status, 200);
+  assert.equal(histDel.json.count, 1);
+
+  const histAfter = await req(`/api/admin/stock/history?product=${productId}`, { cookie: adminCookie });
+  assert.equal(histAfter.status, 200);
+  assert.equal(histAfter.json.rows.length, histRes.json.rows.length - 1);
+
   const exportRes = await req(`/api/admin/stock/export?product=${productId}`, { cookie: adminCookie });
   assert.equal(exportRes.status, 200);
   assert.ok(exportRes.text.includes("ID,Product,Status"));

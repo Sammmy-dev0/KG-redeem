@@ -123,6 +123,7 @@ export default function ManageStockPanel({
   const [historyRows, setHistoryRows] = useState<any[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [sel, setSel] = useState<string[]>([]);
+  const [historySel, setHistorySel] = useState<string[]>([]);
   const [editItem, setEditItem] = useState<any | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState>(null);
   const [flash, setFlash] = useState<{ ok: boolean; t: string } | null>(null);
@@ -298,6 +299,49 @@ export default function ManageStockPanel({
           await adminApi("stock/delete", { ids: [row.id] });
           await refreshAll();
           return "Stock item removed";
+        });
+      },
+    });
+  };
+
+  const requestDeleteHistory = (ids: string[], label?: string) => {
+    if (!ids.length) return;
+    setConfirmDialog({
+      title: ids.length === 1 ? "Delete stock history entry?" : `Delete ${ids.length} stock history entries?`,
+      body:
+        label ??
+        "This removes the selected entry from the stock history log without altering current stock items.",
+      confirmLabel: ids.length === 1 ? "Delete Entry" : `Delete ${ids.length} Entries`,
+      danger: true,
+      onConfirm: () => {
+        setConfirmDialog(null);
+        runFlash(async () => {
+          const d = await adminApi("stock/history/delete", { ids });
+          setHistorySel((prev) => prev.filter((id) => !ids.includes(id)));
+          await loadHistory();
+          return `Deleted ${d.count} stock history ${d.count === 1 ? "entry" : "entries"}`;
+        });
+      },
+    });
+  };
+
+  const requestClearHistory = () => {
+    if (!historyRows.length) return;
+    setConfirmDialog({
+      title: filters.product ? "Clear stock history for selected product?" : "Clear all stock history?",
+      body: "All visible stock history log entries for this filter will be permanently removed. Current stock items are unaffected.",
+      confirmLabel: "Clear History",
+      danger: true,
+      onConfirm: () => {
+        setConfirmDialog(null);
+        runFlash(async () => {
+          const d = await adminApi("stock/history/delete", {
+            clearAll: true,
+            productId: filters.product || null,
+          });
+          setHistorySel([]);
+          await loadHistory();
+          return `Cleared ${d.count} stock history ${d.count === 1 ? "entry" : "entries"}`;
         });
       },
     });
@@ -896,46 +940,114 @@ export default function ManageStockPanel({
             </div>
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-[12px] border border-[#ecedec]">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-[#fafafa] text-xs uppercase text-[#6b7280]">
-                <tr>
-                  <th className="p-2.5">Time</th>
-                  <th className="p-2.5">Product</th>
-                  <th className="p-2.5">Action</th>
-                  <th className="p-2.5">Delta</th>
-                  <th className="p-2.5">Details</th>
-                  <th className="p-2.5">Actor</th>
-                </tr>
-              </thead>
-              <tbody>
-                {historyRows.map((h) => (
-                  <tr key={h.id} className="border-t border-[#ecedec]">
-                    <td className="p-2.5 text-xs text-[#6b7280] whitespace-nowrap">
-                      {new Date(h.created_at).toLocaleString()}
-                    </td>
-                    <td className="p-2.5 font-medium">{h.product}</td>
-                    <td className="p-2.5">
-                      <span className="rounded-full bg-[#ecedec] px-2 py-0.5 text-[11px] font-medium capitalize">
-                        {String(h.action).replace(/_/g, " ")}
-                      </span>
-                    </td>
-                    <td
-                      className={`p-2.5 font-mono text-xs font-semibold ${
-                        h.delta > 0 ? "text-emerald-600" : h.delta < 0 ? "text-amber-600" : "text-[#6b7280]"
-                      }`}
-                    >
-                      {h.delta > 0 ? `+${h.delta}` : h.delta}
-                    </td>
-                    <td className="p-2.5 text-xs text-[#3f3f46]">{h.details ?? "—"}</td>
-                    <td className="p-2.5 text-xs text-[#6b7280]">{h.admin_email ?? "System / Customer"}</td>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-[#6b7280]">
+                Select log rows to delete or clear history for {filters.product ? "the selected product" : "all products"}.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={!historySel.length}
+                  onClick={() => requestDeleteHistory(historySel)}
+                  className={`${ghost} text-xs text-red-600`}
+                >
+                  Delete Selected ({historySel.length})
+                </button>
+                <button
+                  type="button"
+                  disabled={!historyRows.length}
+                  onClick={requestClearHistory}
+                  className={`${ghost} text-xs text-red-600`}
+                >
+                  Clear History
+                </button>
+              </div>
+            </div>
+            <div className="overflow-x-auto rounded-[12px] border border-[#ecedec]">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-[#fafafa] text-xs uppercase text-[#6b7280]">
+                  <tr>
+                    <th className="p-2.5">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all history rows"
+                        checked={
+                          historyRows.length > 0 &&
+                          historyRows.every((h) => historySel.includes(String(h.id)))
+                        }
+                        onChange={(e) =>
+                          setHistorySel(e.target.checked ? historyRows.map((h) => String(h.id)) : [])
+                        }
+                      />
+                    </th>
+                    <th className="p-2.5">Time</th>
+                    <th className="p-2.5">Product</th>
+                    <th className="p-2.5">Action</th>
+                    <th className="p-2.5">Delta</th>
+                    <th className="p-2.5">Details</th>
+                    <th className="p-2.5">Actor</th>
+                    <th className="p-2.5 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            {!historyRows.length && (
-              <p className="p-6 text-center text-sm text-[#6b7280]">No stock history recorded yet.</p>
-            )}
+                </thead>
+                <tbody>
+                  {historyRows.map((h) => {
+                    const hid = String(h.id);
+                    return (
+                      <tr key={hid} className="border-t border-[#ecedec]">
+                        <td className="p-2.5">
+                          <input
+                            type="checkbox"
+                            checked={historySel.includes(hid)}
+                            onChange={() =>
+                              setHistorySel((prev) =>
+                                prev.includes(hid) ? prev.filter((x) => x !== hid) : [...prev, hid]
+                              )
+                            }
+                            aria-label={`Select history ${hid}`}
+                          />
+                        </td>
+                        <td className="p-2.5 text-xs text-[#6b7280] whitespace-nowrap">
+                          {new Date(h.created_at).toLocaleString()}
+                        </td>
+                        <td className="p-2.5 font-medium">{h.product}</td>
+                        <td className="p-2.5">
+                          <span className="rounded-full bg-[#ecedec] px-2 py-0.5 text-[11px] font-medium capitalize">
+                            {String(h.action).replace(/_/g, " ")}
+                          </span>
+                        </td>
+                        <td
+                          className={`p-2.5 font-mono text-xs font-semibold ${
+                            h.delta > 0 ? "text-emerald-600" : h.delta < 0 ? "text-amber-600" : "text-[#6b7280]"
+                          }`}
+                        >
+                          {h.delta > 0 ? `+${h.delta}` : h.delta}
+                        </td>
+                        <td className="p-2.5 text-xs text-[#3f3f46]">{h.details ?? "—"}</td>
+                        <td className="p-2.5 text-xs text-[#6b7280]">{h.admin_email ?? "System / Customer"}</td>
+                        <td className="p-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              requestDeleteHistory(
+                                [hid],
+                                `Delete stock history log for ${h.product} (${String(h.action).replace(/_/g, " ")})?`
+                              )
+                            }
+                            className="inline-flex items-center gap-1 text-xs font-medium text-red-600 hover:underline"
+                          >
+                            <Trash2 className="h-3 w-3" /> Delete
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {!historyRows.length && (
+                <p className="p-6 text-center text-sm text-[#6b7280]">No stock history recorded yet.</p>
+              )}
+            </div>
           </div>
         )}
       </div>

@@ -273,6 +273,30 @@ async function route(method: string, path: string, req: Request, body: Record<st
       return J({ rows });
     }
 
+    case "POST stock/history/delete": {
+      const d = z
+        .object({
+          ids: z.array(z.coerce.number().int().positive()).min(1).max(1000).optional(),
+          clearAll: z.boolean().optional(),
+          productId: uuid.nullish(),
+        })
+        .refine((v) => (v.ids && v.ids.length > 0) || v.clearAll, {
+          message: "Provide history IDs or clearAll",
+        })
+        .parse(body);
+
+      if (d.clearAll) {
+        const r = await pool.query(
+          `DELETE FROM stock_history WHERE ($1::uuid IS NULL OR product_id = $1::uuid)`,
+          [d.productId ?? null]
+        );
+        return J({ count: r.rowCount ?? 0 });
+      }
+
+      const r = await pool.query(`DELETE FROM stock_history WHERE id = ANY($1::bigint[])`, [d.ids]);
+      return J({ count: r.rowCount ?? 0 });
+    }
+
     case "GET stock/export": {
       const p = url.searchParams;
       const qRaw = p.get("q")?.trim() || null;
