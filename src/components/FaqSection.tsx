@@ -6,19 +6,19 @@ import { ChevronDown, HelpCircle } from "lucide-react";
 const FAQ_ITEMS = [
   {
     q: "How does it work?",
-    a: "Paste your key, and find your email and password in My Accounts.",
+    a: "Paste your activation key and click Redeem. Account email and password will be available in the My Inventory section.",
   },
   {
     q: "What if no accounts are available?",
-    a: "Your key remains valid. Try again later when accounts are restocked.",
+    a: "Don't worry! Your activation key will remain valid. If accounts are temporarily out of stock, simply try again later. We're regularly restocking accounts.",
   },
   {
     q: "How long does an account last?",
-    a: "Usually 1–2 weeks or up to a month.",
+    a: "Account validity usually ranges from 1–2 weeks to one month.",
   },
   {
     q: "My account stopped working.",
-    a: "No worries! We'll automatically provide a replacement account.",
+    a: "No worries! We provide automatic replacements. If your account stops working, we'll get a new account for you instantly without requiring another purchase.",
   },
 ] as const;
 
