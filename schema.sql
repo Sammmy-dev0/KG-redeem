@@ -8,9 +8,11 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash text NOT NULL,
   recovery_code_hash bytea NOT NULL UNIQUE,
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended')),
+  discord_id text UNIQUE,
   created_at timestamptz NOT NULL DEFAULT now(),
   last_login_at timestamptz
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS discord_id text UNIQUE;
 
 CREATE TABLE IF NOT EXISTS admin_users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

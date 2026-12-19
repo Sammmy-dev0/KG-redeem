@@ -206,3 +206,28 @@ describe("support helpers & attachment validation", async () => {
     expect(() => parseAttachmentDataUrl(oversized, "big.png")).toThrow(/2 MB/);
   });
 });
+
+describe("discord oauth helpers", async () => {
+  const { sanitizeDiscordUsername, getRequestOrigin } = await import("@/lib/discord");
+
+  it("normalizes Discord usernames to match schema rules", () => {
+    expect(sanitizeDiscordUsername("Sam Gamer")).toBe("Sam_Gamer");
+    expect(sanitizeDiscordUsername("🔥")).toMatch(/^[A-Za-z0-9_.-]{3,24}$/);
+    const longWithSuffix = sanitizeDiscordUsername("very_long_discord_username_here", "_a1b2");
+    expect(longWithSuffix).toHaveLength(24);
+    expect(longWithSuffix.endsWith("_a1b2")).toBe(true);
+    expect(longWithSuffix).toMatch(/^[A-Za-z0-9_.-]{3,24}$/);
+  });
+
+  it("resolves forwarded origin accurately for OAuth callbacks", () => {
+    const req = new Request("http://internal/api/auth/discord", {
+      headers: { "x-forwarded-host": "kg-redeem.vercel.app", "x-forwarded-proto": "https" },
+    });
+    expect(getRequestOrigin(req)).toBe("https://kg-redeem.vercel.app");
+
+    const localReq = new Request("http://localhost:3000/api/auth/discord", {
+      headers: { host: "localhost:3000" },
+    });
+    expect(getRequestOrigin(localReq)).toBe("http://localhost:3000");
+  });
+});
