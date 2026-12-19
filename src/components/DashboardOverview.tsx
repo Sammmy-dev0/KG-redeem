@@ -5,7 +5,6 @@ import { Activity, Package, CheckCircle2, Bell, RefreshCw, ArrowRight } from "lu
 import type { EditorNode } from "@/lib/editor";
 import {
   formatCustomerTimestamp,
-  formatResetLabel,
   getClientTimeZone,
   getLocalTzAbbreviation,
 } from "@/lib/timeDisplay";
@@ -90,7 +89,6 @@ export default function DashboardOverview({
           {
             label: "Daily Changes Left",
             val: data ? `${data.remainingChanges}/${data.dailyLimit}` : "—",
-            sub: data ? formatResetLabel(data.resetsAt) : undefined,
             icon: RefreshCw,
           },
           { label: "Unread Alerts", val: data?.unreadNotifications ?? "—", icon: Bell },
@@ -101,7 +99,6 @@ export default function DashboardOverview({
               <tile.icon className="h-4 w-4 text-[var(--vault-accent)]" />
             </div>
             <p className="mt-2 text-3xl font-bold text-[var(--vault-accent)]">{tile.val}</p>
-            {"sub" in tile && tile.sub && <p className="mt-1 text-[11px] text-[#A5B5A9]">{tile.sub}</p>}
           </div>
         ))}
       </section>
