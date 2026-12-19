@@ -29,7 +29,6 @@ function LockIcon() {
 export default function AuthForm({
   mode,
   siteName,
-  logoUrl,
 }: {
   mode: "login" | "signup";
   siteName: string;
@@ -132,22 +131,25 @@ export default function AuthForm({
     );
   };
 
-  return (
-    <main className="grid min-h-screen place-items-center bg-[#202020] p-6 text-[#151717]">
-      <div className="w-full max-w-[450px] rounded-[20px] bg-white p-[30px] shadow-2xl shadow-black/50 max-[520px]:p-6">
-        <Link href="/" className="inline-flex items-center gap-2.5">
-          {logoUrl ? (
-            <img src={logoUrl} alt={siteName} className="h-9 w-9 rounded-xl object-cover" />
-          ) : (
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#151717] text-white">
-              <KeyRound className="h-5 w-5" />
-            </div>
-          )}
-          <span className="text-xl font-bold tracking-tight text-[#151717]">{siteName}</span>
-        </Link>
+  const heroImage = mode === "signup" ? "/images/signup-hero.jpg" : "/images/login-hero.jpg";
+  const heroAlt =
+    mode === "signup"
+      ? `${siteName} — Don't Have an Account? Register to access all our services`
+      : `${siteName} — Log In to Your Account and access all your services`;
 
-        {recoveryCode ? (
-          <div className="animate-pop mt-6 space-y-4">
+  return (
+    <main className="grid min-h-screen place-items-center bg-[#000000] p-6 text-[#151717]">
+      <div className="grid w-full max-w-[450px] grid-cols-1 items-stretch overflow-hidden rounded-[20px] bg-white p-[30px] text-[#151717] shadow-2xl max-[520px]:p-6 lg:max-w-[1060px] lg:grid-cols-[minmax(0,1fr)_444px] lg:gap-4 lg:rounded-[32px] lg:p-5">
+        <section className="hidden lg:flex lg:items-center lg:justify-start">
+          <div className="w-full overflow-hidden rounded-[24px] bg-[#050505] shadow-md">
+            <img src={heroImage} alt={heroAlt} className="block h-auto max-h-[720px] w-full object-contain" />
+          </div>
+        </section>
+
+        <section className="flex items-center justify-center lg:justify-start lg:py-6 lg:pl-2 lg:pr-4">
+          <div className="w-full max-w-[420px]">
+            {recoveryCode ? (
+              <div className="animate-pop mt-1 space-y-4">
             <div className="flex items-center gap-2 text-amber-600">
               <ShieldAlert className="h-5 w-5 shrink-0" />
               <h1 className="text-lg font-semibold text-[#151717]">Save your 24-character recovery code</h1>
@@ -184,7 +186,7 @@ export default function AuthForm({
             </div>
           </div>
         ) : (
-          <form onSubmit={submit} className="mt-5 flex flex-col gap-3">
+          <form onSubmit={submit} className="flex flex-col gap-3">
             <h1 className="text-xl font-semibold text-[#151717]">
               {mode === "signup" ? "Create your account" : "Welcome back"}
             </h1>
@@ -244,7 +246,7 @@ export default function AuthForm({
               <div className="mt-1 flex items-center justify-between gap-2 text-sm">
                 <label className="flex cursor-pointer items-center gap-2 font-normal text-[#151717]">
                   <input type="checkbox" name="remember" className="h-4 w-4 accent-[#2d79f3]" />
-                  <span>Remember me (30d)</span>
+                  <span>Remember me</span>
                 </label>
                 <button
                   type="button"
@@ -257,7 +259,7 @@ export default function AuthForm({
             )}
 
             {showForgot && mode === "login" && (
-              <div className="rounded-[10px] border border-[#2d79f3]/25 bg-[#f0f6ff] px-3.5 py-2.5 text-xs leading-relaxed text-[#151717]">
+              <div className="rounded-[10px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs leading-relaxed text-red-700">
                 Switch to the <strong>Recovery code</strong> tab above and sign in with your 24-character recovery
                 code. You will be taken directly to Account Settings to set a new password.
               </div>
@@ -285,8 +287,10 @@ export default function AuthForm({
                 {mode === "signup" ? "Log in" : "Create an account"}
               </Link>
             </p>
-          </form>
-        )}
+            </form>
+            )}
+          </div>
+        </section>
       </div>
     </main>
   );
