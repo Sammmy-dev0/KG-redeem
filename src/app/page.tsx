@@ -8,6 +8,7 @@ import { getDefaultHomeTree, getPageTree, listCustomNavLinks } from "@/lib/edito
 import PageRenderer from "@/components/PageRenderer";
 import LandingMenu from "@/components/LandingMenu";
 import MarketplacePreviewWidget from "@/components/MarketplacePreviewWidget";
+import FaqSection from "@/components/FaqSection";
 
 export const dynamic = "force-dynamic";
 
@@ -229,7 +230,7 @@ export default async function HomePage({
             </section>
 
             {/* Available Products */}
-            <section className="mx-auto max-w-6xl px-5 pb-20 sm:px-8">
+            <section className="mx-auto max-w-6xl px-5 pb-14 sm:px-8 sm:pb-16">
               <div className="mb-8 flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">Catalog</p>
@@ -241,6 +242,9 @@ export default async function HomePage({
               </div>
               <MarketplacePreviewWidget />
             </section>
+
+            {/* Frequently Asked Questions */}
+            <FaqSection />
           </>
         )}
       </main>
