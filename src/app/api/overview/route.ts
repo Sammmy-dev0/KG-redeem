@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
-import { DAILY_LIMIT, replacementsLeft } from "@/lib/replace";
+import { replacementsStatus } from "@/lib/replace";
 
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Please log in" }, { status: 401 });
 
@@ -43,15 +43,18 @@ export async function GET() {
     [user.id]
   );
 
-  const remainingChanges = await replacementsLeft(user.id);
+  const hintTz = req.headers.get("x-timezone") || new URL(req.url).searchParams.get("tz");
+  const repStatus = await replacementsStatus(user.id, hintTz);
 
   return NextResponse.json(
     {
       totalRedeemed: stats.total_redeemed,
       activeProducts: stats.active_products,
       unreadNotifications: stats.unread_notifications,
-      remainingChanges,
-      dailyLimit: DAILY_LIMIT,
+      remainingChanges: repStatus.remaining,
+      dailyLimit: repStatus.dailyLimit,
+      resetsAt: repStatus.resetsAt,
+      timezone: repStatus.timezone,
       recentTransactions,
       accounts,
     },

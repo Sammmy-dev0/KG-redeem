@@ -181,7 +181,7 @@ const blankProduct = {
   available: true,
   transferable: false,
   transfer_rules: "",
-  daily_replacement_limit: 7,
+  daily_replacement_limit: 10,
   delivery_instructions: "",
   delivery_order: "fifo",
   low_stock_threshold: 5,

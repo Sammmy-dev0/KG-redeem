@@ -1,25 +1,157 @@
 import { pool } from "./db";
 import { logStockHistory, lowStockCheck, stockOrderClause } from "./notify";
 
-export const DAILY_LIMIT = 7;
+export const DAILY_LIMIT = 10;
 export type ReplaceError = "not_found" | "limit" | "product_limit" | "cooldown" | "out_of_stock";
 
-export async function replacementsLeft(userId: string): Promise<number> {
+let schemaPromise: Promise<void> | null = null;
+
+/** Ensure timezone tracking columns exist and migrate legacy 7/day product defaults to 10 once. */
+export function ensureReplaceSchema() {
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone text`);
+      await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone_updated_at timestamptz`);
+      await pool.query(`ALTER TABLE products ALTER COLUMN daily_replacement_limit SET DEFAULT 10`);
+      await pool.query(
+        `CREATE TABLE IF NOT EXISTS app_migrations (id text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`
+      );
+      const mig = await pool.query(
+        `INSERT INTO app_migrations (id) VALUES ('replace_limit_10_v1') ON CONFLICT DO NOTHING RETURNING id`
+      );
+      if ((mig.rowCount ?? 0) > 0) {
+        await pool.query(
+          `UPDATE products SET daily_replacement_limit = 10 WHERE daily_replacement_limit > 0 AND daily_replacement_limit < 10`
+        );
+      }
+    })().catch((err) => {
+      schemaPromise = null;
+      throw err;
+    });
+  }
+  return schemaPromise;
+}
+
+/** Validate an IANA timezone name (e.g. 'Asia/Kolkata', 'America/New_York'); returns null if invalid. */
+export function parseValidTimeZone(tz?: string | null): string | null {
+  if (!tz || typeof tz !== "string") return null;
+  const candidate = tz.trim();
+  if (!candidate || candidate.length > 64) return null;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: candidate }).format();
+    return candidate;
+  } catch {
+    return null;
+  }
+}
+
+function localPartsInZone(date: Date, timeZone: string) {
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  const map: Record<string, number> = {};
+  for (const p of fmt.formatToParts(date)) {
+    if (p.type !== "literal") map[p.type] = Number(p.value);
+  }
+  return map;
+}
+
+function resolveMidnightUtc(year: number, month: number, day: number, timeZone: string): Date {
+  const targetAsUtc = Date.UTC(year, month - 1, day, 0, 0, 0);
+  const asUtc = (ms: number) => {
+    const p = localPartsInZone(new Date(ms), timeZone);
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  };
+  let candidate = targetAsUtc - (asUtc(targetAsUtc) - targetAsUtc);
+  candidate -= asUtc(candidate) - targetAsUtc;
+  return new Date(candidate);
+}
+
+/**
+ * Returns [dayStart, nextReset] in UTC corresponding to 12:00 AM today and 12:00 AM tomorrow
+ * in the customer's local IANA time zone.
+ */
+export function getLocalDayBounds(now: Date, timeZone: string): { dayStart: Date; nextReset: Date; timeZone: string } {
+  const tz = parseValidTimeZone(timeZone) ?? "UTC";
+  const p = localPartsInZone(now, tz);
+  const dayStart = resolveMidnightUtc(p.year, p.month, p.day, tz);
+  // Step 12h into tomorrow local date so DST shifts never skip or repeat a calendar date
+  const nextParts = localPartsInZone(new Date(dayStart.getTime() + 36 * 60 * 60 * 1000), tz);
+  const nextReset = resolveMidnightUtc(nextParts.year, nextParts.month, nextParts.day, tz);
+  return { dayStart, nextReset, timeZone: tz };
+}
+
+/**
+ * Resolves and persists the customer's local IANA timezone.
+ * Prevents timezone-hopping abuse by throttling manual/client timezone switches to once per 24 hours.
+ */
+export async function resolveUserTimeZone(userId: string, hintTz?: string | null): Promise<string> {
+  await ensureReplaceSchema();
+  const validHint = parseValidTimeZone(hintTz);
+
+  const {
+    rows: [u],
+  } = await pool.query(`SELECT timezone, timezone_updated_at FROM users WHERE id = $1`, [userId]);
+
+  const stored = parseValidTimeZone(u?.timezone);
+  if (!validHint) return stored ?? "UTC";
+  if (stored === validHint) return stored;
+
+  const canSwitch =
+    !stored ||
+    !u?.timezone_updated_at ||
+    Date.now() - new Date(u.timezone_updated_at).getTime() >= 24 * 60 * 60 * 1000;
+
+  if (canSwitch) {
+    await pool.query(`UPDATE users SET timezone = $2, timezone_updated_at = now() WHERE id = $1`, [
+      userId,
+      validHint,
+    ]);
+    return validHint;
+  }
+
+  return stored;
+}
+
+export async function replacementsStatus(userId: string, hintTz?: string | null) {
+  const tz = await resolveUserTimeZone(userId, hintTz);
+  const { dayStart, nextReset } = getLocalDayBounds(new Date(), tz);
   const {
     rows: [r],
   } = await pool.query(
     `SELECT count(*)::int AS n FROM account_replacements
-      WHERE user_id = $1 AND created_at > now() - interval '24 hours'`,
-    [userId]
+      WHERE user_id = $1 AND created_at >= $2`,
+    [userId, dayStart]
   );
-  return Math.max(0, DAILY_LIMIT - r.n);
+  return {
+    remaining: Math.max(0, DAILY_LIMIT - r.n),
+    dailyLimit: DAILY_LIMIT,
+    timezone: tz,
+    resetsAt: nextReset.toISOString(),
+  };
+}
+
+export async function replacementsLeft(userId: string, hintTz?: string | null): Promise<number> {
+  const s = await replacementsStatus(userId, hintTz);
+  return s.remaining;
 }
 
 /**
  * Retires the customer's current item and delivers a fresh one from stock, atomically.
+ * Limits reset cleanly at 12:00 AM midnight in the customer's local time zone.
  * If stock is empty, nothing changes and no daily change is consumed.
  */
-export async function replaceAccount(userId: string, orderId: string, reason: string | null) {
+export async function replaceAccount(userId: string, orderId: string, reason: string | null, hintTz?: string | null) {
+  const tz = await resolveUserTimeZone(userId, hintTz);
+  const { dayStart, nextReset } = getLocalDayBounds(new Date(), tz);
+
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
@@ -50,8 +182,8 @@ export async function replaceAccount(userId: string, orderId: string, reason: st
               max(a.created_at) FILTER (WHERE a.order_id = $3) AS last_for_order
          FROM account_replacements a
          JOIN orders x ON x.id = a.order_id
-        WHERE a.user_id = $1 AND a.created_at > now() - interval '24 hours'`,
-      [userId, o.product_id, orderId]
+        WHERE a.user_id = $1 AND a.created_at >= $4`,
+      [userId, o.product_id, orderId, dayStart]
     );
     if (u.total >= DAILY_LIMIT) return fail("limit");
     if (u.for_product >= o.daily_replacement_limit) return fail("product_limit");
@@ -95,16 +227,21 @@ export async function replaceAccount(userId: string, orderId: string, reason: st
       [userId, `Your ${o.name} account was replaced with a new one.`]
     );
 
-    if (u.total + 1 >= 5) {
+    if (u.total + 1 >= 8) {
       await db.query(
         `INSERT INTO notifications (audience, title, body) VALUES ('admin', 'Unusual replacement activity', $1)`,
-        [`Customer ${userId} has performed ${u.total + 1} replacements in the last 24 hours.`]
+        [`Customer ${userId} has performed ${u.total + 1} replacements today (${tz}).`]
       );
     }
 
     await lowStockCheck(db, o.product_id, o.name);
     await db.query("COMMIT");
-    return { ok: true, remaining: Math.max(0, DAILY_LIMIT - u.total - 1) } as const;
+    return {
+      ok: true,
+      remaining: Math.max(0, DAILY_LIMIT - u.total - 1),
+      dailyLimit: DAILY_LIMIT,
+      resetsAt: nextReset.toISOString(),
+    } as const;
   } catch (e) {
     await db.query("ROLLBACK").catch(() => {});
     throw e;

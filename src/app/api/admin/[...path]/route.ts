@@ -57,7 +57,7 @@ const productSchema = z.object({
   price_cents: z.number().int().min(0).nullish(),
   visible: z.boolean().default(true),
   available: z.boolean().default(true),
-  daily_replacement_limit: z.number().int().min(0).max(50).default(7),
+  daily_replacement_limit: z.number().int().min(0).max(50).default(10),
   transferable: z.boolean().default(false),
   transfer_rules: z.string().max(300).nullish(),
   delivery_instructions: z

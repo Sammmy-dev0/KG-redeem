@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { formatKeyCode } from "@/lib/crypto";
-import { DAILY_LIMIT, replacementsLeft } from "@/lib/replace";
+import { replacementsStatus } from "@/lib/replace";
 
 /** Card metadata only. Encrypted credentials are never exposed in list responses. */
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Please log in" }, { status: 401 });
 
@@ -31,10 +31,17 @@ export async function GET() {
     redeemed_key: row.redeemed_key ? formatKeyCode(row.redeemed_key) : null,
   }));
 
-  const remaining = await replacementsLeft(user.id);
+  const hintTz = req.headers.get("x-timezone") || new URL(req.url).searchParams.get("tz");
+  const repStatus = await replacementsStatus(user.id, hintTz);
 
   return NextResponse.json(
-    { items, remainingChanges: remaining, dailyLimit: DAILY_LIMIT },
+    {
+      items,
+      remainingChanges: repStatus.remaining,
+      dailyLimit: repStatus.dailyLimit,
+      resetsAt: repStatus.resetsAt,
+      timezone: repStatus.timezone,
+    },
     { headers: { "Cache-Control": "no-store" } }
   );
 }

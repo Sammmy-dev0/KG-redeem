@@ -75,12 +75,21 @@ function formatInlineDeliverable(reveal: RevealData): string {
   return parts.length ? parts.join(" | ") : reveal.payload;
 }
 
+function getClientTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
 export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?: number }) {
   const router = useRouter();
   const [items, setItems] = useState<Item[] | null>(null);
   const [details, setDetails] = useState<Record<string, { reveal?: RevealData; err?: string }>>({});
-  const [remaining, setRemaining] = useState<number>(7);
-  const [dailyLimit, setDailyLimit] = useState<number>(7);
+  const [remaining, setRemaining] = useState<number>(10);
+  const [dailyLimit, setDailyLimit] = useState<number>(10);
+  const [resetsAt, setResetsAt] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<"all" | "active">("all");
   const [copiedId, setCopiedId] = useState<string>("");
 
@@ -111,7 +120,11 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
   }, []);
 
   const load = useCallback(async () => {
-    const r = await fetch("/api/inventory", { cache: "no-store" });
+    const tz = getClientTimeZone();
+    const r = await fetch(`/api/inventory?tz=${encodeURIComponent(tz)}`, {
+      cache: "no-store",
+      headers: { "x-timezone": tz },
+    });
     if (r.status === 401) {
       router.push("/login");
       return;
@@ -121,6 +134,7 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
     setItems(list);
     if (typeof d.remainingChanges === "number") setRemaining(d.remainingChanges);
     if (typeof d.dailyLimit === "number") setDailyLimit(d.dailyLimit);
+    if (typeof d.resetsAt === "string") setResetsAt(d.resetsAt);
 
     await Promise.all(list.map((it) => fetchDetail(it.id)));
   }, [router, fetchDetail]);
@@ -128,6 +142,14 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
   useEffect(() => {
     load();
   }, [load, refreshSignal]);
+
+  useEffect(() => {
+    if (!resetsAt) return;
+    const ms = new Date(resetsAt).getTime() - Date.now() + 1000;
+    if (ms <= 0 || ms > 86_500_000) return;
+    const id = setTimeout(() => load(), ms);
+    return () => clearTimeout(id);
+  }, [resetsAt, load]);
 
   async function copyVal(key: string, val: string) {
     await navigator.clipboard?.writeText(val).catch(() => {});
@@ -141,10 +163,11 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
     if (replacingId) return;
     setReplacingId(orderId);
     const reason = replaceReason[orderId]?.trim() || undefined;
+    const timezone = getClientTimeZone();
     const r = await fetch(`/api/inventory/${orderId}/replace`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason }),
+      headers: { "Content-Type": "application/json", "x-timezone": timezone },
+      body: JSON.stringify({ reason, timezone }),
     });
     const d = await r.json().catch(() => ({}));
     setReplacingId(null);
@@ -448,7 +471,7 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
 
                     <p className="px-1 text-center text-xs text-[#A5B5A9]">
                       Up to {dailyLimit} changes/day (
-                      <strong className="text-[var(--vault-accent)]">{remaining}</strong> left)
+                      <strong className="text-[var(--vault-accent)]">{remaining}</strong> left) · Resets 12:00 AM local
                     </p>
 
                     {it.transferable && transferOpenId === it.id && (

@@ -231,3 +231,36 @@ describe("discord oauth helpers", async () => {
     expect(getRequestOrigin(localReq)).toBe("http://localhost:3000");
   });
 });
+
+describe("daily replacement limit & local midnight reset", async () => {
+  const { DAILY_LIMIT, parseValidTimeZone, getLocalDayBounds } = await import("@/lib/replace");
+
+  it("sets DAILY_LIMIT to 10 replacements per day", () => {
+    expect(DAILY_LIMIT).toBe(10);
+  });
+
+  it("validates IANA timezones and ignores invalid values", () => {
+    expect(parseValidTimeZone("Asia/Kolkata")).toBe("Asia/Kolkata");
+    expect(parseValidTimeZone("America/New_York")).toBe("America/New_York");
+    expect(parseValidTimeZone("Mars/Olympus")).toBeNull();
+    expect(parseValidTimeZone("")).toBeNull();
+  });
+
+  it("resets exactly at 12:00 AM local midnight across customer timezones", () => {
+    // 23:59:59 IST (2026-12-19T18:29:59Z) -> still on 2026-12-19 IST day
+    const beforeIstMidnight = getLocalDayBounds(new Date("2026-12-19T18:29:59Z"), "Asia/Kolkata");
+    expect(beforeIstMidnight.dayStart.toISOString()).toBe("2026-12-18T18:30:00.000Z");
+    expect(beforeIstMidnight.nextReset.toISOString()).toBe("2026-12-19T18:30:00.000Z");
+
+    // 00:00:00 IST (2026-12-19T18:30:00Z) -> resets immediately to new local day
+    const atIstMidnight = getLocalDayBounds(new Date("2026-12-19T18:30:00Z"), "Asia/Kolkata");
+    expect(atIstMidnight.dayStart.toISOString()).toBe("2026-12-19T18:30:00.000Z");
+    expect(atIstMidnight.nextReset.toISOString()).toBe("2026-12-20T18:30:00.000Z");
+
+    // 23:59:59 EST vs 00:00:00 EST (UTC-05:00)
+    const beforeEstMidnight = getLocalDayBounds(new Date("2026-12-20T04:59:59Z"), "America/New_York");
+    expect(beforeEstMidnight.dayStart.toISOString()).toBe("2026-12-19T05:00:00.000Z");
+    const atEstMidnight = getLocalDayBounds(new Date("2026-12-20T05:00:00Z"), "America/New_York");
+    expect(atEstMidnight.dayStart.toISOString()).toBe("2026-12-20T05:00:00.000Z");
+  });
+});

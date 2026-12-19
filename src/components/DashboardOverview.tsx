@@ -20,9 +20,19 @@ type OverviewData = {
   unreadNotifications: number;
   remainingChanges: number;
   dailyLimit: number;
+  resetsAt?: string;
+  timezone?: string;
   recentTransactions: { id: string; created_at: string; delivery_status: string; product_name: string }[];
   accounts?: OverviewAccount[];
 };
+
+function getClientTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
 
 const card =
   "rounded-3xl border border-white/10 bg-gradient-to-br from-[var(--vault-card)] to-[var(--vault-secondary)] shadow-xl shadow-black/30";
@@ -38,7 +48,11 @@ export default function DashboardOverview({
   const [refreshTick, setRefreshTick] = useState(0);
 
   const load = useCallback(() => {
-    fetch("/api/overview", { cache: "no-store" })
+    const tz = getClientTimeZone();
+    fetch(`/api/overview?tz=${encodeURIComponent(tz)}`, {
+      cache: "no-store",
+      headers: { "x-timezone": tz },
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => d && setData(d))
       .catch(() => {});
@@ -47,6 +61,14 @@ export default function DashboardOverview({
   useEffect(() => {
     load();
   }, [load, refreshTick]);
+
+  useEffect(() => {
+    if (!data?.resetsAt) return;
+    const ms = new Date(data.resetsAt).getTime() - Date.now() + 1000;
+    if (ms <= 0 || ms > 86_500_000) return;
+    const id = setTimeout(() => load(), ms);
+    return () => clearTimeout(id);
+  }, [data?.resetsAt, load]);
 
   return (
     <main className="mx-auto max-w-6xl space-y-12 px-4 pb-20 sm:px-6">

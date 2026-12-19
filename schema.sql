@@ -9,10 +9,14 @@ CREATE TABLE IF NOT EXISTS users (
   recovery_code_hash bytea NOT NULL UNIQUE,
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended')),
   discord_id text UNIQUE,
+  timezone text,
+  timezone_updated_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   last_login_at timestamptz
 );
 ALTER TABLE users ADD COLUMN IF NOT EXISTS discord_id text UNIQUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone_updated_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS admin_users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -71,7 +75,7 @@ CREATE TABLE IF NOT EXISTS products (
   currency text DEFAULT 'USD',
   visible boolean NOT NULL DEFAULT true,
   available boolean NOT NULL DEFAULT true,
-  daily_replacement_limit int NOT NULL DEFAULT 7,
+  daily_replacement_limit int NOT NULL DEFAULT 10,
   transferable boolean NOT NULL DEFAULT false,
   transfer_rules text,
   delivery_instructions text,
@@ -82,6 +86,7 @@ CREATE TABLE IF NOT EXISTS products (
 ALTER TABLE products ADD COLUMN IF NOT EXISTS delivery_instructions text;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS delivery_order text NOT NULL DEFAULT 'fifo';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS low_stock_threshold int NOT NULL DEFAULT 5;
+ALTER TABLE products ALTER COLUMN daily_replacement_limit SET DEFAULT 10;
 
 CREATE TABLE IF NOT EXISTS inventory (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
