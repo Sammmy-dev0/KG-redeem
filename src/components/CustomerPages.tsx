@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Shield, Trash2 } from "lucide-react";
+import { formatCustomerTimestamp, getLocalTzAbbreviation } from "@/lib/timeDisplay";
 
 const card =
   "rounded-3xl border border-white/10 bg-gradient-to-br from-[var(--vault-card)] to-[var(--vault-secondary)] shadow-xl shadow-black/30";
 const inp =
   "w-full rounded-xl border border-white/10 bg-[var(--vault-bg)] px-4 py-3 text-sm text-[#F5F7F5] outline-none focus:border-[var(--vault-accent)] focus:ring-2 focus:ring-[var(--vault-accent)]/30";
-const fmtDate = (d: string) => new Date(d).toLocaleDateString();
+const fmtDate = (d: string) => formatCustomerTimestamp(d).display;
 
 export function Marketplace() {
   const [items, setItems] = useState<any[] | null>(null);
@@ -133,7 +134,14 @@ export function Orders() {
 
   return (
     <main className="mx-auto max-w-6xl space-y-5 px-4 pb-20 sm:px-6">
-      <h1 className="text-3xl font-semibold">Order History</h1>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="text-3xl font-semibold">Order History</h1>
+        {rows && (
+          <p className="text-xs text-[#A5B5A9]">
+            All dates and times shown in your local timezone ({getLocalTzAbbreviation()})
+          </p>
+        )}
+      </div>
       {rows === null ? (
         <div className="h-36 animate-pulse rounded-3xl bg-[var(--vault-card)]/60" />
       ) : !rows.length ? (
@@ -155,7 +163,9 @@ export function Orders() {
               {rows.map((o) => (
                 <tr key={o.id} className="border-t border-white/5">
                   <td className="p-3 font-mono text-xs text-[#A5B5A9]">{o.id.slice(0, 8)}</td>
-                  <td className="p-3">{new Date(o.created_at).toLocaleString()}</td>
+                  <td className="p-3" title={formatCustomerTimestamp(o.created_at).localFull}>
+                    {formatCustomerTimestamp(o.created_at).display}
+                  </td>
                   <td className="p-3 font-medium text-white">{o.name}</td>
                   <td className="p-3 font-mono text-xs">{o.key_tail ? `••••-${o.key_tail}` : "Transfer"}</td>
                   <td className="p-3">
@@ -339,8 +349,8 @@ export function Settings({ username, email, reset }: { username: string; email: 
                   {s.user_agent || "Browser Session"}{" "}
                   {s.current && <span className="ml-1 text-[var(--vault-accent)]">(Current)</span>}
                 </p>
-                <p className="text-[#A5B5A9]">
-                  IP: {s.ip || "local"} · Started {new Date(s.created_at).toLocaleString()}
+                <p className="text-[#A5B5A9]" title={formatCustomerTimestamp(s.created_at).localFull}>
+                  IP: {s.ip || "local"} · Started {formatCustomerTimestamp(s.created_at).display}
                 </p>
               </div>
               {!s.current && (

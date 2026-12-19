@@ -9,6 +9,7 @@ import {
   Send,
   ShieldCheck,
 } from "lucide-react";
+import { formatCustomerTimestamp, formatResetLabel, getClientTimeZone } from "@/lib/timeDisplay";
 
 type Item = {
   id: string;
@@ -73,14 +74,6 @@ function formatInlineDeliverable(reveal: RevealData): string {
     (part): part is string => Boolean(part && part.trim())
   );
   return parts.length ? parts.join(" | ") : reveal.payload;
-}
-
-function getClientTimeZone() {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
 }
 
 export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?: number }) {
@@ -335,8 +328,11 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
                             )}
                           </button>
                         )}
-                        <span className="text-xs text-[#A5B5A9]">
-                          Redeemed {new Date(it.created_at).toLocaleDateString()}
+                        <span
+                          className="text-xs text-[#A5B5A9]"
+                          title={formatCustomerTimestamp(it.created_at).localFull}
+                        >
+                          Redeemed {formatCustomerTimestamp(it.created_at).display}
                         </span>
                       </div>
                     </div>
@@ -471,7 +467,8 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
 
                     <p className="px-1 text-center text-xs text-[#A5B5A9]">
                       Up to {dailyLimit} changes/day (
-                      <strong className="text-[var(--vault-accent)]">{remaining}</strong> left) · Resets 12:00 AM local
+                      <strong className="text-[var(--vault-accent)]">{remaining}</strong> left) ·{" "}
+                      {formatResetLabel(resetsAt)}
                     </p>
 
                     {it.transferable && transferOpenId === it.id && (

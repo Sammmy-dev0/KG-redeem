@@ -264,3 +264,28 @@ describe("daily replacement limit & local midnight reset", async () => {
     expect(atEstMidnight.dayStart.toISOString()).toBe("2026-12-20T05:00:00.000Z");
   });
 });
+
+describe("customer local timezone & relative time formatting", async () => {
+  const { formatRelativeTime, formatCustomerTimestamp, formatResetLabel } = await import("@/lib/timeDisplay");
+
+  it("formats past and future relative times clearly", () => {
+    const now = new Date("2026-12-19T12:00:00.000Z");
+    expect(formatRelativeTime("2026-12-19T11:59:40.000Z", now)).toBe("just now");
+    expect(formatRelativeTime("2026-12-19T10:00:00.000Z", now)).toBe("2 hours ago");
+    expect(formatRelativeTime("2026-12-19T17:00:00.000Z", now)).toBe("in 5 hours");
+  });
+
+  it("shows relative time alongside customer local timezone and reset wording", () => {
+    const now = new Date("2026-12-19T12:00:00.000Z");
+    const ts = formatCustomerTimestamp("2026-12-19T10:00:00.000Z", now, "America/New_York");
+    expect(ts.relative).toBe("2 hours ago");
+    expect(ts.display).toContain("2 hours ago");
+    expect(ts.display).toContain("EST");
+    expect(ts.localFull).toContain("your local time");
+
+    const reset = formatResetLabel("2026-12-20T05:00:00.000Z", "America/New_York", now);
+    expect(reset).toContain("12:00 AM");
+    expect(reset).toContain("EST");
+    expect(reset).toContain("local time");
+  });
+});

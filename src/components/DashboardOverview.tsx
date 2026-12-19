@@ -3,6 +3,12 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Activity, Package, CheckCircle2, Bell, RefreshCw, ArrowRight } from "lucide-react";
 import type { EditorNode } from "@/lib/editor";
+import {
+  formatCustomerTimestamp,
+  formatResetLabel,
+  getClientTimeZone,
+  getLocalTzAbbreviation,
+} from "@/lib/timeDisplay";
 import PageRenderer from "./PageRenderer";
 
 type OverviewAccount = {
@@ -25,14 +31,6 @@ type OverviewData = {
   recentTransactions: { id: string; created_at: string; delivery_status: string; product_name: string }[];
   accounts?: OverviewAccount[];
 };
-
-function getClientTimeZone() {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-}
 
 const card =
   "rounded-3xl border border-white/10 bg-gradient-to-br from-[var(--vault-card)] to-[var(--vault-secondary)] shadow-xl shadow-black/30";
@@ -92,6 +90,7 @@ export default function DashboardOverview({
           {
             label: "Daily Changes Left",
             val: data ? `${data.remainingChanges}/${data.dailyLimit}` : "—",
+            sub: data ? formatResetLabel(data.resetsAt) : undefined,
             icon: RefreshCw,
           },
           { label: "Unread Alerts", val: data?.unreadNotifications ?? "—", icon: Bell },
@@ -102,6 +101,7 @@ export default function DashboardOverview({
               <tile.icon className="h-4 w-4 text-[var(--vault-accent)]" />
             </div>
             <p className="mt-2 text-3xl font-bold text-[var(--vault-accent)]">{tile.val}</p>
+            {"sub" in tile && tile.sub && <p className="mt-1 text-[11px] text-[#A5B5A9]">{tile.sub}</p>}
           </div>
         ))}
       </section>
@@ -196,8 +196,15 @@ export default function DashboardOverview({
 
       {/* Recent Transactions */}
       <section className={`${card} p-6`}>
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Recent Transactions</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold">Recent Transactions</h2>
+            {data && (
+              <p className="text-[11px] text-[#A5B5A9]">
+                Times shown in your local time ({getLocalTzAbbreviation()})
+              </p>
+            )}
+          </div>
           <Link href="/dashboard/orders" className="inline-flex items-center gap-1 text-xs text-[var(--vault-accent)] hover:underline">
             All orders <ArrowRight className="h-3.5 w-3.5" />
           </Link>
@@ -208,17 +215,22 @@ export default function DashboardOverview({
           <p className="mt-3 text-sm text-[#A5B5A9]">No transactions yet. Redeem your first key above.</p>
         ) : (
           <div className="mt-3 divide-y divide-white/5 text-sm">
-            {data.recentTransactions.map((tx) => (
-              <div key={tx.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <span className="font-medium text-white">{tx.product_name}</span>
-                <div className="flex items-center gap-3 text-xs">
-                  <span className="rounded-full bg-[var(--vault-accent)]/15 px-2.5 py-0.5 capitalize text-[var(--vault-accent)]">
-                    {tx.delivery_status}
-                  </span>
-                  <span className="text-[#A5B5A9]">{new Date(tx.created_at).toLocaleString()}</span>
+            {data.recentTransactions.map((tx) => {
+              const ts = formatCustomerTimestamp(tx.created_at);
+              return (
+                <div key={tx.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <span className="font-medium text-white">{tx.product_name}</span>
+                  <div className="flex items-center gap-3 text-xs">
+                    <span className="rounded-full bg-[var(--vault-accent)]/15 px-2.5 py-0.5 capitalize text-[var(--vault-accent)]">
+                      {tx.delivery_status}
+                    </span>
+                    <span className="text-[#A5B5A9]" title={ts.localFull}>
+                      {ts.display}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

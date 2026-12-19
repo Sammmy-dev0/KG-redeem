@@ -18,6 +18,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import type { SiteSettings } from "@/lib/settings";
+import { formatCustomerTimestamp, getLocalTzAbbreviation } from "@/lib/timeDisplay";
 
 const LINKS = [
   { href: "/dashboard", label: "Dashboard", icon: Home },
@@ -221,22 +222,25 @@ export default function Shell({
           {showBell && (
             <div className="absolute right-4 top-full z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-white/10 bg-[var(--vault-secondary)] p-2 shadow-2xl">
               <div className="flex items-center justify-between px-3 py-1.5 text-xs font-medium text-[#A5B5A9]">
-                <span>Notifications</span>
+                <span>Notifications ({getLocalTzAbbreviation()})</span>
                 <button onClick={() => setShowBell(false)} className="hover:text-white">
                   Close
                 </button>
               </div>
               <div className="max-h-80 overflow-y-auto">
                 {n?.items.length ? (
-                  n.items.map((item) => (
-                    <div key={item.id} className="rounded-xl px-3 py-2 text-sm hover:bg-white/5">
-                      <p className="font-medium text-white">{item.title}</p>
-                      {item.body && <p className="text-xs text-[#A5B5A9]">{item.body}</p>}
-                      <p className="mt-0.5 text-[11px] text-[#A5B5A9]/70">
-                        {new Date(item.created_at).toLocaleString()}
-                      </p>
-                    </div>
-                  ))
+                  n.items.map((item) => {
+                    const ts = formatCustomerTimestamp(item.created_at);
+                    return (
+                      <div key={item.id} className="rounded-xl px-3 py-2 text-sm hover:bg-white/5">
+                        <p className="font-medium text-white">{item.title}</p>
+                        {item.body && <p className="text-xs text-[#A5B5A9]">{item.body}</p>}
+                        <p className="mt-0.5 text-[11px] text-[#A5B5A9]/70" title={ts.localFull}>
+                          {ts.display}
+                        </p>
+                      </div>
+                    );
+                  })
                 ) : (
                   <p className="px-3 py-4 text-sm text-[#A5B5A9]">No notifications yet.</p>
                 )}

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Paperclip, Plus, Send, UploadCloud, X } from "lucide-react";
 import { CLOSED_TICKET_MESSAGE, SUPPORT_CATEGORIES } from "@/lib/support";
+import { formatCustomerTimestamp } from "@/lib/timeDisplay";
 import {
   readValidatedAttachments,
   TicketStatusBadge,
@@ -36,8 +37,7 @@ type ThreadMessage = {
   created_at: string;
 };
 
-const fmtDateTime = (iso: string) =>
-  new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmtDateTime = (iso: string) => formatCustomerTimestamp(iso).display;
 
 export default function SupportCenter() {
   const [tickets, setTickets] = useState<TicketRow[] | null>(null);
@@ -479,7 +479,7 @@ export default function SupportCenter() {
                     <TicketStatusBadge status={thread.ticket.status} />
                   </div>
                   <h3 className="mt-1.5 text-lg font-semibold text-white">{thread.ticket.subject}</h3>
-                  <p className="mt-0.5 text-xs text-[#A5B5A9]">
+                  <p className="mt-0.5 text-xs text-[#A5B5A9]" title={formatCustomerTimestamp(thread.ticket.updated_at).localFull}>
                     {thread.ticket.category}
                     {thread.ticket.product_name ? ` · ${thread.ticket.product_name}` : ""} · Updated{" "}
                     {fmtDateTime(thread.ticket.updated_at)}
@@ -512,7 +512,9 @@ export default function SupportCenter() {
                           ) : (
                             <span className="font-semibold text-zinc-300">You</span>
                           )}
-                          <span className="text-zinc-500">· {fmtDateTime(m.created_at)}</span>
+                          <span className="text-zinc-500" title={formatCustomerTimestamp(m.created_at).localFull}>
+                            · {fmtDateTime(m.created_at)}
+                          </span>
                         </div>
                         <p className="mt-1.5 whitespace-pre-wrap leading-relaxed">{m.body}</p>
                         {atts.length > 0 && (
