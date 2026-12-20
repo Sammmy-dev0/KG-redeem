@@ -298,7 +298,7 @@ export default function Shell({
           </div>
         )}
 
-        <div className="flex-1 py-6">{children}</div>
+        <div className="min-w-0 flex-1 py-6">{children}</div>
 
         <footer className="border-t border-white/10 px-4 py-5 text-center text-xs text-[#A5B5A9]">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-5">

@@ -287,16 +287,16 @@ export function Settings({ username, email, reset }: { username: string; email: 
   }
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-4 pb-20 sm:px-6">
-      <h1 className="text-3xl font-semibold">Account Settings</h1>
-      <div className={`${card} flex flex-wrap items-center gap-x-8 gap-y-2 p-5 text-sm`}>
-        <p>
+    <main className="mx-auto w-full max-w-6xl space-y-5 overflow-x-hidden px-4 pb-20 sm:px-6">
+      <h1 className="text-2xl font-semibold sm:text-3xl">Account Settings</h1>
+      <div className={`${card} flex flex-col gap-1.5 p-4 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-8 sm:gap-y-2 sm:p-5`}>
+        <p className="min-w-0">
           <span className="text-[#A5B5A9]">Username: </span>
-          <strong className="text-white">{username}</strong>
+          <strong className="break-all text-white">{username}</strong>
         </p>
-        <p>
+        <p className="min-w-0">
           <span className="text-[#A5B5A9]">Email: </span>
-          <strong className="text-white">{email}</strong>
+          <strong className="break-all text-white">{email}</strong>
         </p>
       </div>
 
@@ -326,63 +326,63 @@ export function Settings({ username, email, reset }: { username: string; email: 
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:items-start">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
             postAction({ action: "change-password", proof: f.proof, newPassword: f.newPassword }, e.currentTarget);
           }}
-          className={`${card} space-y-3 p-6`}
+          className={`${card} min-w-0 space-y-3 p-4 sm:p-6`}
         >
-        <h2 className="font-semibold">Change Password</h2>
-        <input
-          name="proof"
-          type="password"
-          required
-          autoComplete="current-password"
-          placeholder={reset ? "24-character recovery code" : "Current password or recovery code"}
-          className={inp}
-        />
-        <input
-          name="newPassword"
-          type="password"
-          required
-          minLength={10}
-          autoComplete="new-password"
-          placeholder="New password (10+ characters)"
-          className={inp}
-        />
-        <button className="rounded-xl bg-[var(--vault-accent)] px-5 py-2.5 text-sm font-semibold text-[#071B10] transition hover:brightness-110">
-          Save password
-        </button>
-        <p className="text-xs text-[#A5B5A9]">Changing your password automatically signs out all other sessions.</p>
-      </form>
+          <h2 className="font-semibold">Change Password</h2>
+          <input
+            name="proof"
+            type="password"
+            required
+            autoComplete="current-password"
+            placeholder={reset ? "24-character recovery code" : "Current password or recovery code"}
+            className={inp}
+          />
+          <input
+            name="newPassword"
+            type="password"
+            required
+            minLength={10}
+            autoComplete="new-password"
+            placeholder="New password (10+ characters)"
+            className={inp}
+          />
+          <button className="w-full rounded-xl bg-[var(--vault-accent)] px-5 py-2.5 text-sm font-semibold text-[#071B10] transition hover:brightness-110 sm:w-auto">
+            Save password
+          </button>
+          <p className="text-xs text-[#A5B5A9]">Changing your password automatically signs out all other sessions.</p>
+        </form>
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-          postAction({ action: "regenerate-recovery", password: f.password }, e.currentTarget);
-        }}
-        className={`${card} space-y-3 p-6`}
-      >
-        <h2 className="font-semibold">Regenerate Recovery Code</h2>
-        <input
-          name="password"
-          type="password"
-          required
-          autoComplete="current-password"
-          placeholder="Confirm current password"
-          className={inp}
-        />
-        <button className="rounded-xl border border-white/15 px-5 py-2.5 text-sm transition hover:bg-white/5">
-          Generate new 24-char code
-        </button>
-        <p className="text-xs text-[#A5B5A9]">Your previous recovery code will be invalidated immediately.</p>
-      </form>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+            postAction({ action: "regenerate-recovery", password: f.password }, e.currentTarget);
+          }}
+          className={`${card} min-w-0 space-y-3 p-4 sm:p-6`}
+        >
+          <h2 className="font-semibold">Regenerate Recovery Code</h2>
+          <input
+            name="password"
+            type="password"
+            required
+            autoComplete="current-password"
+            placeholder="Confirm current password"
+            className={inp}
+          />
+          <button className="w-full rounded-xl border border-white/15 px-5 py-2.5 text-sm transition hover:bg-white/5 sm:w-auto">
+            Generate new 24-char code
+          </button>
+          <p className="text-xs text-[#A5B5A9]">Your previous recovery code will be invalidated immediately.</p>
+        </form>
 
-      <div className={`${card} space-y-4 p-6`}>
+      <div className={`${card} min-w-0 space-y-4 p-4 sm:p-6`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 font-semibold">
             <Smartphone className="h-4 w-4 text-[var(--vault-accent)]" /> Two-Factor Auth (2FA)
@@ -409,7 +409,7 @@ export function Settings({ username, email, reset }: { username: string; email: 
                 type="button"
                 disabled={tfaBusy}
                 onClick={start2faSetup}
-                className="rounded-xl bg-[var(--vault-accent)] px-5 py-2.5 text-sm font-semibold text-[#071B10] transition hover:brightness-110 disabled:opacity-50"
+                className="w-full rounded-xl bg-[var(--vault-accent)] px-5 py-2.5 text-sm font-semibold text-[#071B10] transition hover:brightness-110 disabled:opacity-50 sm:w-auto"
               >
                 {tfaBusy ? "Generating…" : "Enable Two-Factor Auth (2FA)"}
               </button>
@@ -509,7 +509,7 @@ export function Settings({ username, email, reset }: { username: string; email: 
             <button
               type="submit"
               disabled={tfaBusy}
-              className="rounded-xl border border-red-400/35 bg-red-500/15 px-5 py-2.5 text-sm font-medium text-red-200 transition hover:bg-red-500/25 disabled:opacity-50"
+              className="w-full rounded-xl border border-red-400/35 bg-red-500/15 px-5 py-2.5 text-sm font-medium text-red-200 transition hover:bg-red-500/25 disabled:opacity-50 sm:w-auto"
             >
               {tfaBusy ? "Disabling…" : "Disable 2FA"}
             </button>
@@ -517,7 +517,7 @@ export function Settings({ username, email, reset }: { username: string; email: 
         )}
       </div>
 
-      <div className={`${card} space-y-3 p-6`}>
+      <div className={`${card} min-w-0 space-y-3 p-4 sm:p-6`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 font-semibold">
             <Shield className="h-4 w-4 text-[var(--vault-accent)]" /> Active Sessions
@@ -534,13 +534,13 @@ export function Settings({ username, email, reset }: { username: string; email: 
         </div>
         <div className="divide-y divide-white/5 text-xs">
           {sessions.map((s) => (
-            <div key={s.id} className="flex items-center justify-between gap-3 py-2.5">
-              <div className="min-w-0">
+            <div key={s.id} className="flex min-w-0 items-center justify-between gap-3 py-2.5">
+              <div className="min-w-0 flex-1 overflow-hidden">
                 <p className="truncate font-medium text-white">
                   {s.user_agent || "Browser Session"}{" "}
                   {s.current && <span className="ml-1 text-[var(--vault-accent)]">(Current)</span>}
                 </p>
-                <p className="text-[#A5B5A9]" title={formatCustomerTimestamp(s.created_at).localFull}>
+                <p className="break-words text-[#A5B5A9]" title={formatCustomerTimestamp(s.created_at).localFull}>
                   IP: {s.ip || "local"} · Started {formatCustomerTimestamp(s.created_at).display}
                 </p>
               </div>
