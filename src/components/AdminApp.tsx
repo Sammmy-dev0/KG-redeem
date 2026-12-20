@@ -22,6 +22,7 @@ import DeliveryInstructionsEditor from "./DeliveryInstructionsEditor";
 import ManageStockPanel from "./ManageStockPanel";
 import SupportAdminPanel from "./SupportAdminPanel";
 import AdminPagination from "./AdminPagination";
+import AdminSecurityPanel from "./AdminSecurityPanel";
 
 async function api(path: string, body?: unknown) {
   const r = await fetch(
@@ -1036,6 +1037,8 @@ function SettingsAndLogs() {
       </div>
 
       {el}
+
+      <AdminSecurityPanel api={api} inp={inp} card={card} btn={btn} ghost={ghost} />
 
       {f && (
         <div className={`${card} space-y-4`}>

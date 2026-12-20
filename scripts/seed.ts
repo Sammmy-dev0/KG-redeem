@@ -90,12 +90,12 @@ async function main() {
   const supportPass = await argon2.hash("SupportVault!2026", { type: argon2.argon2id });
 
   await pool.query(
-    `INSERT INTO admin_users (email, password_hash, role) VALUES ($1, $2, 'owner')
-     ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash`,
-    ["admin@kamigames.local", adminPass]
+    `INSERT INTO admin_users (email, password_hash, role, active) VALUES ($1, $2, 'owner', true)
+     ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, active = true`,
+    ["support.kamigames@gmail.com", adminPass]
   );
   await pool.query(
-    `INSERT INTO admin_users (email, password_hash, role) VALUES ($1, $2, 'support') ON CONFLICT (email) DO NOTHING`,
+    `INSERT INTO admin_users (email, password_hash, role, active) VALUES ($1, $2, 'support', false) ON CONFLICT (email) DO NOTHING`,
     ["support@kamigames.local", supportPass]
   );
 

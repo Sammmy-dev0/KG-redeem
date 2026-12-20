@@ -319,3 +319,43 @@ describe("persistent rolling sessions", async () => {
     expect(isSecureRequest(httpsReq)).toBe(true);
   });
 });
+
+describe("admin security: single email, TOTP 2FA, and Discord webhook validation", async () => {
+  const { ALLOWED_ADMIN_EMAIL } = await import("@/lib/admin");
+  const { generateTotpSecret, totpCodeAt, verifyTotpCode, generateBackupCodes } = await import("@/lib/totp");
+  const { isValidDiscordWebhookUrl, maskWebhookUrl } = await import("@/lib/adminSecurity");
+
+  it("locks admin authentication to support.kamigames@gmail.com", () => {
+    expect(ALLOWED_ADMIN_EMAIL).toBe("support.kamigames@gmail.com");
+  });
+
+  it("verifies valid TOTP codes and prevents replay of already-used time steps", () => {
+    const secret = generateTotpSecret();
+    const nowMs = 1_797_787_200_000;
+    const step = Math.floor(nowMs / 1000 / 30);
+    const code = totpCodeAt(secret, step);
+    expect(code).toMatch(/^\d{6}$/);
+
+    const ok = verifyTotpCode(secret, code, nowMs, 1, null);
+    expect(ok).toEqual({ valid: true, matchedStep: step });
+
+    // Replaying the same step must be rejected
+    const replay = verifyTotpCode(secret, code, nowMs, 1, step);
+    expect(replay.valid).toBe(false);
+
+    // Wrong code must fail
+    const bad = verifyTotpCode(secret, "000000", nowMs, 1, null);
+    if (code !== "000000") expect(bad.valid).toBe(false);
+  });
+
+  it("generates formatted 8-char backup codes and validates Discord webhooks strictly", () => {
+    const codes = generateBackupCodes(8);
+    expect(codes).toHaveLength(8);
+    for (const c of codes) expect(c).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+
+    expect(isValidDiscordWebhookUrl("https://discord.com/api/webhooks/1234567890123/AbCdEf_123-xyz")).toBe(true);
+    expect(isValidDiscordWebhookUrl("http://discord.com/api/webhooks/123/abc")).toBe(false);
+    expect(isValidDiscordWebhookUrl("https://evil.example.com/api/webhooks/123/abc")).toBe(false);
+    expect(maskWebhookUrl("https://discord.com/api/webhooks/123456/secretToken99")).toContain("secret••••••");
+  });
+});

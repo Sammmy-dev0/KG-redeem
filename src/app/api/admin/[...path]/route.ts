@@ -1,9 +1,44 @@
 import { NextResponse } from "next/server";
+import argon2 from "argon2";
+import { timingSafeEqual } from "node:crypto";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import { pool } from "@/lib/db";
 import { sameOrigin, clientIp } from "@/lib/auth";
-import { getAdmin, adminLogin, adminLogout, audit, refreshAdminSession, type Admin } from "@/lib/admin";
-import { encrypt, formatKeyCode, hmac, randomFrom, SAFE_ALPHABET, serializePayload } from "@/lib/crypto";
+import {
+  ALLOWED_ADMIN_EMAIL,
+  getAdmin,
+  adminLogin,
+  adminLogout,
+  audit,
+  refreshAdminSession,
+  verifyAdmin2FA,
+  type Admin,
+} from "@/lib/admin";
+import {
+  decrypt,
+  encrypt,
+  formatKeyCode,
+  hmac,
+  normalizeCode,
+  randomFrom,
+  SAFE_ALPHABET,
+  serializePayload,
+  sha256,
+} from "@/lib/crypto";
+import {
+  getAdminDiscordWebhookUrl,
+  isValidDiscordWebhookUrl,
+  maskWebhookUrl,
+  sendAdminDiscordAlert,
+} from "@/lib/adminSecurity";
+import {
+  buildOtpAuthUrl,
+  generateBackupCodes,
+  generateTotpQrDataUrl,
+  generateTotpSecret,
+  verifyTotpCode,
+} from "@/lib/totp";
 import { sanitizeRichHtml } from "@/lib/delivery";
 import { normalizePayloadForHash, parseStockLines } from "@/lib/stockParse";
 import { logStockHistory } from "@/lib/notify";
@@ -43,7 +78,22 @@ const csvCell = (v: unknown) => {
 const redact = (b: Record<string, unknown>) =>
   Object.fromEntries(
     Object.entries(b ?? {}).filter(
-      ([k]) => !["payload", "csv", "password", "dataUrl", "attachments", "email", "accessKey"].includes(k)
+      ([k]) =>
+        ![
+          "payload",
+          "csv",
+          "password",
+          "currentPassword",
+          "newPassword",
+          "confirmPassword",
+          "code",
+          "webhookUrl",
+          "manualKey",
+          "dataUrl",
+          "attachments",
+          "email",
+          "accessKey",
+        ].includes(k)
     )
   );
 
@@ -1359,7 +1409,11 @@ async function route(method: string, path: string, req: Request, body: Record<st
     }
 
     case "GET settings": {
-      const { rows } = await pool.query(`SELECT * FROM site_settings WHERE id = 1`);
+      const { rows } = await pool.query(
+        `SELECT site_name, logo_url, description, banner_text, bg_color, secondary_color,
+                card_color, accent_color, support_email, terms_text, privacy_text, maintenance_mode
+           FROM site_settings WHERE id = 1`
+      );
       return J({ settings: rows[0] });
     }
 
@@ -1565,12 +1619,264 @@ async function route(method: string, path: string, req: Request, body: Record<st
         );
       }
       await audit(admin.id, "backup/export", { tables: tables.length }, clientIp(req));
+      await sendAdminDiscordAlert({
+        title: "Database Backup Exported",
+        description: "Administrator downloaded a full JSON backup from `/api/admin/backup`.",
+        severity: "warn",
+        fields: [
+          { name: "Admin", value: admin.email, inline: true },
+          { name: "IP", value: clientIp(req) ?? "local", inline: true },
+        ],
+      });
       return new NextResponse(JSON.stringify({ createdAt: new Date().toISOString(), tables: dump }, null, 2), {
         headers: {
           "Content-Type": "application/json",
           "Content-Disposition": `attachment; filename="kg-redeem-backup-${new Date().toISOString().slice(0, 10)}.json"`,
         },
       });
+    }
+
+    case "GET security": {
+      if (admin.role !== "owner") return J({ error: "Owner role required" }, 403);
+      const { rows } = await pool.query(
+        `SELECT email, totp_enabled, totp_recovery_hashes FROM admin_users WHERE id = $1`,
+        [admin.id]
+      );
+      const row = rows[0] as { email: string; totp_enabled: boolean; totp_recovery_hashes: string[] | null } | undefined;
+      const wh = await getAdminDiscordWebhookUrl();
+      return J({
+        email: row?.email ?? admin.email,
+        allowedEmail: ALLOWED_ADMIN_EMAIL,
+        totpEnabled: Boolean(row?.totp_enabled),
+        backupCodesRemaining: Array.isArray(row?.totp_recovery_hashes) ? row.totp_recovery_hashes.length : 0,
+        webhookConfigured: Boolean(wh.url),
+        webhookSource: wh.source,
+        webhookMasked: wh.url ? maskWebhookUrl(wh.url) : null,
+      });
+    }
+
+    case "POST security/password": {
+      if (admin.role !== "owner") return J({ error: "Owner role required" }, 403);
+      const d = z
+        .object({
+          currentPassword: z.string().min(1).max(128),
+          newPassword: z.string().min(12, "New admin password must be at least 12 characters").max(128),
+        })
+        .parse(body);
+
+      if (d.newPassword === "789789789") {
+        return J({ error: "Please choose a stronger password than the default." }, 400);
+      }
+
+      const { rows } = await pool.query(`SELECT password_hash FROM admin_users WHERE id = $1`, [admin.id]);
+      const ok = rows[0]?.password_hash
+        ? await argon2.verify(rows[0].password_hash, d.currentPassword).catch(() => false)
+        : false;
+      if (!ok) return J({ error: "Current password is incorrect." }, 403);
+
+      const newHash = await argon2.hash(d.newPassword, { type: argon2.argon2id });
+      await pool.query(`UPDATE admin_users SET password_hash = $2 WHERE id = $1`, [admin.id, newHash]);
+
+      const currentToken = (await cookies()).get("asid")?.value;
+      if (currentToken) {
+        await pool.query(`DELETE FROM admin_sessions WHERE admin_id = $1 AND token_hash <> $2`, [
+          admin.id,
+          sha256(currentToken),
+        ]);
+      } else {
+        await pool.query(`DELETE FROM admin_sessions WHERE admin_id = $1`, [admin.id]);
+      }
+
+      await sendAdminDiscordAlert({
+        title: "Admin Password Changed",
+        description: "The administrator password was updated and all other admin sessions were signed out.",
+        severity: "warn",
+        fields: [
+          { name: "Admin", value: admin.email, inline: true },
+          { name: "IP", value: clientIp(req) ?? "local", inline: true },
+        ],
+      });
+      return J({ ok: true });
+    }
+
+    case "POST security/2fa/setup": {
+      if (admin.role !== "owner") return J({ error: "Owner role required" }, 403);
+      const secret = generateTotpSecret();
+      await pool.query(`UPDATE admin_users SET totp_pending_enc = $2 WHERE id = $1`, [admin.id, encrypt(secret)]);
+      const otpauthUrl = buildOtpAuthUrl(secret, admin.email);
+      const qrDataUrl = await generateTotpQrDataUrl(otpauthUrl);
+      return J({ qrDataUrl, manualKey: secret });
+    }
+
+    case "POST security/2fa/enable": {
+      if (admin.role !== "owner") return J({ error: "Owner role required" }, 403);
+      const d = z
+        .object({
+          password: z.string().min(1).max(128),
+          code: z.string().min(6).max(12),
+        })
+        .parse(body);
+
+      const { rows } = await pool.query(`SELECT password_hash, totp_pending_enc FROM admin_users WHERE id = $1`, [
+        admin.id,
+      ]);
+      const row = rows[0] as { password_hash: string; totp_pending_enc: Buffer | null } | undefined;
+      if (!row?.totp_pending_enc) {
+        return J({ error: "Generate a 2FA QR code first." }, 400);
+      }
+      if (!(await argon2.verify(row.password_hash, d.password).catch(() => false))) {
+        return J({ error: "Password is incorrect." }, 403);
+      }
+
+      const pendingSecret = decrypt(row.totp_pending_enc);
+      const verified = verifyTotpCode(pendingSecret, d.code, Date.now(), 1);
+      if (!verified.valid) {
+        return J({ error: "Invalid 6-digit authenticator code. Check your device clock and try again." }, 400);
+      }
+
+      const backupCodes = generateBackupCodes(8);
+      const backupHashes = backupCodes.map((c) => hmac(`backup:${normalizeCode(c)}`).toString("hex"));
+
+      await pool.query(
+        `UPDATE admin_users
+            SET totp_secret_enc = totp_pending_enc,
+                totp_pending_enc = NULL,
+                totp_enabled = true,
+                totp_recovery_hashes = $2::jsonb,
+                totp_last_step = $3
+          WHERE id = $1`,
+        [admin.id, JSON.stringify(backupHashes), verified.matchedStep ?? null]
+      );
+
+      await sendAdminDiscordAlert({
+        title: "Admin 2FA Enabled",
+        description: "Authenticator app 2FA is now protecting the Admin Panel.",
+        severity: "info",
+        fields: [
+          { name: "Admin", value: admin.email, inline: true },
+          { name: "IP", value: clientIp(req) ?? "local", inline: true },
+        ],
+      });
+      return J({ ok: true, backupCodes });
+    }
+
+    case "POST security/2fa/disable": {
+      if (admin.role !== "owner") return J({ error: "Owner role required" }, 403);
+      const d = z
+        .object({
+          password: z.string().min(1).max(128),
+          code: z.string().min(6).max(24),
+        })
+        .parse(body);
+
+      const { rows } = await pool.query(
+        `SELECT password_hash, totp_enabled, totp_secret_enc, totp_recovery_hashes, totp_last_step
+           FROM admin_users WHERE id = $1`,
+        [admin.id]
+      );
+      const row = rows[0] as
+        | {
+            password_hash: string;
+            totp_enabled: boolean;
+            totp_secret_enc: Buffer | null;
+            totp_recovery_hashes: string[] | null;
+            totp_last_step: string | number | null;
+          }
+        | undefined;
+      if (!row?.totp_enabled || !row.totp_secret_enc) {
+        return J({ error: "2FA is not enabled." }, 400);
+      }
+      if (!(await argon2.verify(row.password_hash, d.password).catch(() => false))) {
+        return J({ error: "Password is incorrect." }, 403);
+      }
+
+      const secret = decrypt(row.totp_secret_enc);
+      const totpCheck = verifyTotpCode(
+        secret,
+        d.code,
+        Date.now(),
+        1,
+        row.totp_last_step !== null ? Number(row.totp_last_step) : null
+      );
+      let backupOk = false;
+      if (!totpCheck.valid) {
+        const clean = normalizeCode(d.code);
+        const hashes = Array.isArray(row.totp_recovery_hashes) ? row.totp_recovery_hashes : [];
+        if (clean.length === 8) {
+          const cand = hmac(`backup:${clean}`).toString("hex");
+          backupOk = hashes.some((h) => {
+            const a = Buffer.from(h);
+            const b = Buffer.from(cand);
+            return a.length === b.length && timingSafeEqual(a, b);
+          });
+        }
+      }
+      if (!totpCheck.valid && !backupOk) {
+        return J({ error: "Invalid 2FA or backup code." }, 403);
+      }
+
+      await pool.query(
+        `UPDATE admin_users
+            SET totp_enabled = false,
+                totp_secret_enc = NULL,
+                totp_pending_enc = NULL,
+                totp_recovery_hashes = '[]'::jsonb,
+                totp_last_step = NULL
+          WHERE id = $1`,
+        [admin.id]
+      );
+
+      await sendAdminDiscordAlert({
+        title: "Admin 2FA Disabled",
+        description: "Two-factor authentication was turned off on the Admin Panel.",
+        severity: "danger",
+        fields: [
+          { name: "Admin", value: admin.email, inline: true },
+          { name: "IP", value: clientIp(req) ?? "local", inline: true },
+        ],
+      });
+      return J({ ok: true });
+    }
+
+    case "POST security/webhook": {
+      if (admin.role !== "owner") return J({ error: "Owner role required" }, 403);
+      const d = z.object({ webhookUrl: z.string().max(500) }).parse(body);
+      const raw = d.webhookUrl.trim();
+      if (raw && !isValidDiscordWebhookUrl(raw)) {
+        return J({ error: "Enter a valid Discord webhook URL (https://discord.com/api/webhooks/...)." }, 400);
+      }
+      await pool.query(`UPDATE site_settings SET admin_discord_webhook_enc = $1 WHERE id = 1`, [
+        raw ? encrypt(raw) : null,
+      ]);
+      if (raw) {
+        await sendAdminDiscordAlert({
+          title: "Discord Security Alerts Connected",
+          description: "Your KG Keys Admin Panel will now post login and critical action alerts here.",
+          severity: "info",
+          fields: [
+            { name: "Configured By", value: admin.email, inline: true },
+            { name: "IP", value: clientIp(req) ?? "local", inline: true },
+          ],
+        });
+      }
+      return J({ ok: true });
+    }
+
+    case "POST security/webhook/test": {
+      if (admin.role !== "owner") return J({ error: "Owner role required" }, 403);
+      const sent = await sendAdminDiscordAlert({
+        title: "Test Security Alert",
+        description: "Discord security webhook test succeeded from KG Keys Admin Panel.",
+        severity: "info",
+        fields: [
+          { name: "Triggered By", value: admin.email, inline: true },
+          { name: "IP", value: clientIp(req) ?? "local", inline: true },
+        ],
+      });
+      if (!sent) {
+        return J({ error: "Failed to send alert. Verify your Discord webhook URL is saved and valid." }, 400);
+      }
+      return J({ ok: true });
     }
   }
 
@@ -1584,12 +1890,29 @@ async function handle(req: Request, { params }: { params: Promise<{ path: string
 
   if (method === "POST" && path === "login") {
     const b = z
-      .object({ email: z.string().email().optional(), password: z.string().min(1).max(128) })
+      .object({
+        email: z.string().email("Enter your admin email").max(254),
+        password: z.string().min(1).max(128),
+      })
       .safeParse(await req.json().catch(() => null));
-    if (!b.success) return J({ error: "Enter the admin password" }, 400);
-    const r = await adminLogin(b.data.email ?? null, b.data.password, req);
-    if (r === "locked") return J({ error: "Too many failed attempts. Try again in 15 minutes." }, 429);
-    return r ? J({ ok: true }) : J({ error: "Invalid password" }, 401);
+    if (!b.success) return J({ error: "Enter your admin email and password" }, 400);
+    const r = await adminLogin(b.data.email, b.data.password, req);
+    if (r.status === "locked") return J({ error: "Too many failed attempts. Try again in 15 minutes." }, 429);
+    if (r.status === "requires_2fa") return J({ ok: true, requires2fa: true });
+    if (r.status === "authenticated") return J({ ok: true, requires2fa: false });
+    return J({ error: "Invalid email or password" }, 401);
+  }
+
+  if (method === "POST" && path === "login/verify-2fa") {
+    const b = z
+      .object({ code: z.string().min(6).max(24) })
+      .safeParse(await req.json().catch(() => null));
+    if (!b.success) return J({ error: "Enter your 6-digit authenticator or backup code" }, 400);
+    const r = await verifyAdmin2FA(b.data.code, req);
+    if (r.status === "locked") return J({ error: "Too many failed 2FA attempts. Try again in 15 minutes." }, 429);
+    if (r.status === "expired") return J({ error: "2FA session expired. Please enter your password again." }, 401);
+    if (r.status === "invalid") return J({ error: "Invalid authenticator or backup code." }, 401);
+    return J({ ok: true });
   }
 
   if (method === "POST" && path === "logout") {
@@ -1610,6 +1933,17 @@ async function handle(req: Request, { params }: { params: Promise<{ path: string
     const res = await route(method, path, req, body as Record<string, unknown>, admin);
     if (method !== "GET" && res.status < 400) {
       await audit(admin.id, path, redact(body as Record<string, unknown>), clientIp(req));
+      if (path === "stock/bulk-delete-amount" || (path === "stock/history/delete" && (body as { clearAll?: boolean })?.clearAll)) {
+        await sendAdminDiscordAlert({
+          title: path === "stock/bulk-delete-amount" ? "Bulk Stock Deleted" : "Stock History Cleared",
+          description: `Sensitive admin action \`${path}\` executed.`,
+          severity: "warn",
+          fields: [
+            { name: "Admin", value: admin.email, inline: true },
+            { name: "IP", value: clientIp(req) ?? "local", inline: true },
+          ],
+        });
+      }
     }
     return res;
   } catch (e: unknown) {

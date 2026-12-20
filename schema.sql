@@ -24,8 +24,18 @@ CREATE TABLE IF NOT EXISTS admin_users (
   password_hash text NOT NULL,
   role text NOT NULL DEFAULT 'support' CHECK (role IN ('owner','manager','support')),
   active boolean NOT NULL DEFAULT true,
+  totp_secret_enc bytea,
+  totp_pending_enc bytea,
+  totp_enabled boolean NOT NULL DEFAULT false,
+  totp_recovery_hashes jsonb NOT NULL DEFAULT '[]'::jsonb,
+  totp_last_step bigint,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_secret_enc bytea;
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_pending_enc bytea;
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_recovery_hashes jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_last_step bigint;
 
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash bytea PRIMARY KEY,
@@ -258,8 +268,10 @@ CREATE TABLE IF NOT EXISTS site_settings (
   terms_text text NOT NULL DEFAULT 'Products delivered through this platform are subject to vendor terms and authorized distribution agreements.',
   privacy_text text NOT NULL DEFAULT 'We store only the minimum account details required to authenticate your session and deliver your products. Credentials are encrypted at rest.',
   maintenance_mode boolean NOT NULL DEFAULT false,
+  admin_discord_webhook_enc bytea,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS admin_discord_webhook_enc bytea;
 
 INSERT INTO site_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
