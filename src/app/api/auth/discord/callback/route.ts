@@ -27,7 +27,7 @@ export async function GET(req: Request) {
 
   let savedState = "";
   let from: "login" | "signup" = "login";
-  let remember = false;
+  let remember = true;
   if (rawCookie) {
     try {
       const parsed = JSON.parse(rawCookie) as { state?: string; from?: string; remember?: boolean };

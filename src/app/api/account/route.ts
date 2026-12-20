@@ -108,6 +108,6 @@ export async function POST(req: Request) {
     [user.id, await argon2.hash(b.data.newPassword, { type: argon2.argon2id }), fresh ? hmac(fresh) : null]
   );
   await endAllSessions(user.id);
-  await createSession(user.id, false, req);
+  await createSession(user.id, true, req);
   return NextResponse.json({ ok: true, ...(fresh && { recoveryCode: formatRecoveryCode(fresh) }) });
 }

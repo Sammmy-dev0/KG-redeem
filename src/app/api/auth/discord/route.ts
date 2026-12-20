@@ -6,7 +6,7 @@ import { getDiscordConfig, getRequestOrigin } from "@/lib/discord";
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const from = url.searchParams.get("from") === "signup" ? "signup" : "login";
-  const remember = url.searchParams.get("remember") === "1";
+  const remember = url.searchParams.get("remember") !== "0";
   const origin = getRequestOrigin(req);
 
   const cfg = getDiscordConfig();

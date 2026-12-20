@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   }
   try {
     const { userId, recoveryCode } = await registerUser(parsed.data);
-    await createSession(userId, false, req);
+    await createSession(userId, true, req);
     return NextResponse.json({ recoveryCode: formatRecoveryCode(recoveryCode) }, { status: 201 });
   } catch (e: unknown) {
     const err = e as { code?: string; constraint?: string };

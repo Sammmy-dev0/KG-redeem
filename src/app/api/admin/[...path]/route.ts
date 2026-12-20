@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { pool } from "@/lib/db";
 import { sameOrigin, clientIp } from "@/lib/auth";
-import { getAdmin, adminLogin, adminLogout, audit, type Admin } from "@/lib/admin";
+import { getAdmin, adminLogin, adminLogout, audit, refreshAdminSession, type Admin } from "@/lib/admin";
 import { encrypt, formatKeyCode, hmac, randomFrom, SAFE_ALPHABET, serializePayload } from "@/lib/crypto";
 import { sanitizeRichHtml } from "@/lib/delivery";
 import { normalizePayloadForHash, parseStockLines } from "@/lib/stockParse";
@@ -121,9 +121,11 @@ async function route(method: string, path: string, req: Request, body: Record<st
 
   switch (`${method} ${path}`) {
     case "GET me":
+      await refreshAdminSession(req);
       return J({ admin });
 
     case "GET stats": {
+      await refreshAdminSession(req);
       const rp = parsePage(url, "recentPage", 20);
       const [{ rows: [s] }, { rows: recent }, { rows: [rc] }] = await Promise.all([
         pool.query(`SELECT

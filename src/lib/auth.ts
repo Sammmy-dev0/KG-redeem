@@ -18,17 +18,53 @@ export const signupSchema = z
     message: "Passwords do not match",
   });
 
+export const SESSION_TTL_PERSISTENT = 30 * 86400;
+export const SESSION_TTL_STANDARD = 15 * 86400;
+
+let sessionSchemaPromise: Promise<void> | null = null;
+function ensureSessionSchema() {
+  if (!sessionSchemaPromise) {
+    sessionSchemaPromise = pool
+      .query(`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS ttl_seconds int NOT NULL DEFAULT 2592000`)
+      .then(() => undefined)
+      .catch((err) => {
+        sessionSchemaPromise = null;
+        throw err;
+      });
+  }
+  return sessionSchemaPromise;
+}
+
+export function isSecureRequest(req: Request): boolean {
+  return Boolean(
+    process.env.APP_URL?.startsWith("https://") ||
+      req.headers.get("x-forwarded-proto") === "https" ||
+      req.url.startsWith("https://")
+  );
+}
+
+export function shouldRefreshSession(
+  expiresAt: Date | string,
+  ttlSeconds = SESSION_TTL_PERSISTENT,
+  now = new Date()
+): boolean {
+  const remainingSec = (new Date(expiresAt).getTime() - now.getTime()) / 1000;
+  if (remainingSec <= 0) return false;
+  const threshold = Math.max(86400, ttlSeconds - 86400);
+  return remainingSec < threshold;
+}
+
 export const loginSchema = z.discriminatedUnion("method", [
   z.object({
     method: z.literal("password"),
     identifier: z.string().min(3).max(254),
     password: z.string().min(1).max(128),
-    remember: z.boolean().default(false),
+    remember: z.boolean().default(true),
   }),
   z.object({
     method: z.literal("recovery"),
     recoveryCode: z.string().min(24).max(40),
-    remember: z.boolean().default(false),
+    remember: z.boolean().default(true),
   }),
 ]);
 
@@ -130,23 +166,59 @@ export async function authenticate(input: z.infer<typeof loginSchema>, ip: strin
 }
 
 export async function createSession(userId: string, remember: boolean, req: Request) {
+  await ensureSessionSchema();
   const token = randomBytes(32).toString("base64url");
-  const ttl = remember ? 30 * 86400 : 86400;
+  const ttl = remember ? SESSION_TTL_PERSISTENT : SESSION_TTL_STANDARD;
   await pool.query(
-    `INSERT INTO sessions (token_hash, user_id, expires_at, ip, user_agent)
-     VALUES ($1, $2, now() + make_interval(secs => $3), $4, $5)`,
+    `INSERT INTO sessions (token_hash, user_id, expires_at, ttl_seconds, ip, user_agent)
+     VALUES ($1, $2, now() + make_interval(secs => $3), $3, $4, $5)`,
     [sha256(token), userId, ttl, clientIp(req), req.headers.get("user-agent")]
   );
   const jar = await cookies();
-  const isHttps =
-    process.env.APP_URL?.startsWith("https://") || req.headers.get("x-forwarded-proto") === "https";
   jar.set("sid", token, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    secure: isHttps,
-    ...(remember ? { maxAge: ttl } : {}),
+    secure: isSecureRequest(req),
+    maxAge: ttl,
   });
+}
+
+/** Sliding session refresh: extends DB expiry and persistent cookie maxAge once per 24h while active. */
+export async function refreshCustomerSession(req: Request): Promise<{ valid: boolean; refreshed: boolean }> {
+  await ensureSessionSchema();
+  const jar = await cookies();
+  const token = jar.get("sid")?.value;
+  if (!token) return { valid: false, refreshed: false };
+
+  const hash = sha256(token);
+  const { rows } = await pool.query(
+    `SELECT s.expires_at, s.ttl_seconds
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+      WHERE s.token_hash = $1 AND s.expires_at > now() AND u.status = 'active'`,
+    [hash]
+  );
+  const row = rows[0] as { expires_at: Date; ttl_seconds: number } | undefined;
+  if (!row) return { valid: false, refreshed: false };
+
+  const ttl = Math.max(SESSION_TTL_STANDARD, Math.min(SESSION_TTL_PERSISTENT, row.ttl_seconds || SESSION_TTL_PERSISTENT));
+  if (!shouldRefreshSession(row.expires_at, ttl)) {
+    return { valid: true, refreshed: false };
+  }
+
+  await pool.query(
+    `UPDATE sessions SET expires_at = now() + make_interval(secs => $2) WHERE token_hash = $1`,
+    [hash, ttl]
+  );
+  jar.set("sid", token, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: isSecureRequest(req),
+    maxAge: ttl,
+  });
+  return { valid: true, refreshed: true };
 }
 
 export async function getSessionUser() {

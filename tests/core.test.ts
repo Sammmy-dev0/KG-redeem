@@ -289,3 +289,33 @@ describe("customer local timezone & relative time formatting", async () => {
     expect(reset).toContain("local time");
   });
 });
+
+describe("persistent rolling sessions", async () => {
+  const { SESSION_TTL_PERSISTENT, SESSION_TTL_STANDARD, shouldRefreshSession, isSecureRequest } = await import(
+    "@/lib/auth"
+  );
+
+  it("configures 15-day and 30-day persistent TTLs", () => {
+    expect(SESSION_TTL_STANDARD).toBe(15 * 86400);
+    expect(SESSION_TTL_PERSISTENT).toBe(30 * 86400);
+  });
+
+  it("refreshes active sessions automatically after 24h and ignores expired ones", () => {
+    const now = new Date("2026-12-20T12:00:00.000Z");
+    const freshExpiry = new Date(now.getTime() + (30 * 86400 - 3600) * 1000);
+    expect(shouldRefreshSession(freshExpiry, SESSION_TTL_PERSISTENT, now)).toBe(false);
+
+    const agedExpiry = new Date(now.getTime() + 28 * 86400 * 1000);
+    expect(shouldRefreshSession(agedExpiry, SESSION_TTL_PERSISTENT, now)).toBe(true);
+
+    const expired = new Date(now.getTime() - 1000);
+    expect(shouldRefreshSession(expired, SESSION_TTL_PERSISTENT, now)).toBe(false);
+  });
+
+  it("detects secure requests accurately for cookie flags", () => {
+    const httpsReq = new Request("http://internal/api/auth/refresh", {
+      headers: { "x-forwarded-proto": "https" },
+    });
+    expect(isSecureRequest(httpsReq)).toBe(true);
+  });
+});

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bell,
   Home,
@@ -45,6 +45,21 @@ export default function Shell({
   const [n, setN] = useState<{ items: Notif[]; unread: number } | null>(null);
   const [showBell, setShowBell] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const lastRefreshAt = useRef(0);
+
+  const refreshSession = useCallback(() => {
+    const now = Date.now();
+    if (now - lastRefreshAt.current < 30 * 60 * 1000) return;
+    lastRefreshAt.current = now;
+    fetch("/api/auth/refresh", { method: "POST", cache: "no-store" })
+      .then((r) => {
+        if (r.status === 401) {
+          router.push("/login");
+          router.refresh();
+        }
+      })
+      .catch(() => {});
+  }, [router]);
 
   const load = useCallback(() => {
     fetch("/api/notifications", { cache: "no-store" })
@@ -55,14 +70,26 @@ export default function Shell({
 
   useEffect(() => {
     load();
+    refreshSession();
     const t = setInterval(load, 15000);
-    const onFocus = () => load();
+    const onFocus = () => {
+      load();
+      refreshSession();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        load();
+        refreshSession();
+      }
+    };
     window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(t);
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [load]);
+  }, [load, refreshSession]);
 
   async function toggleBell() {
     const next = !showBell;

@@ -3,7 +3,9 @@ import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { pool } from "./db";
 import { sha256 } from "./crypto";
-import { clientIp } from "./auth";
+import { clientIp, isSecureRequest, shouldRefreshSession } from "./auth";
+
+export const ADMIN_SESSION_TTL = 15 * 86400;
 
 export type Admin = {
   id: string;
@@ -72,7 +74,7 @@ export async function adminLogin(
   if (!matched) return null;
 
   const token = randomBytes(32).toString("base64url");
-  const ttl = 12 * 3600;
+  const ttl = ADMIN_SESSION_TTL;
   await pool.query(
     `INSERT INTO admin_sessions (token_hash, admin_id, expires_at, ip, user_agent)
      VALUES ($1, $2, now() + make_interval(secs => $3), $4, $5)`,
@@ -80,13 +82,11 @@ export async function adminLogin(
   );
 
   const jar = await cookies();
-  const isHttps =
-    process.env.APP_URL?.startsWith("https://") || req.headers.get("x-forwarded-proto") === "https";
   jar.set("asid", token, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    secure: isHttps,
+    secure: isSecureRequest(req),
     maxAge: ttl,
   });
 
@@ -105,6 +105,34 @@ export async function getAdmin(): Promise<Admin | null> {
     [sha256(token)]
   );
   return (rows[0] as Admin | undefined) ?? null;
+}
+
+export async function refreshAdminSession(req: Request): Promise<void> {
+  const jar = await cookies();
+  const token = jar.get("asid")?.value;
+  if (!token) return;
+  const hash = sha256(token);
+  const { rows } = await pool.query(
+    `SELECT s.expires_at
+       FROM admin_sessions s
+       JOIN admin_users a ON a.id = s.admin_id
+      WHERE s.token_hash = $1 AND s.expires_at > now() AND a.active = true`,
+    [hash]
+  );
+  const row = rows[0] as { expires_at: Date } | undefined;
+  if (!row || !shouldRefreshSession(row.expires_at, ADMIN_SESSION_TTL)) return;
+
+  await pool.query(
+    `UPDATE admin_sessions SET expires_at = now() + make_interval(secs => $2) WHERE token_hash = $1`,
+    [hash, ADMIN_SESSION_TTL]
+  );
+  jar.set("asid", token, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: isSecureRequest(req),
+    maxAge: ADMIN_SESSION_TTL,
+  });
 }
 
 export async function adminLogout() {

@@ -43,7 +43,7 @@ export default function AuthForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [recoveryCode, setRecoveryCode] = useState("");
   const [copied, setCopied] = useState(false);
-  const [remember, setRemember] = useState(false);
+  const [remember, setRemember] = useState(true);
   const [showForgot, setShowForgot] = useState(false);
   const [showPw, setShowPw] = useState<Record<string, boolean>>({});
 
@@ -294,7 +294,7 @@ export default function AuthForm({
             </div>
 
             <a
-              href={`/api/auth/discord?from=${mode}${mode === "login" && remember ? "&remember=1" : ""}`}
+              href={`/api/auth/discord?from=${mode}&remember=${mode === "login" && !remember ? "0" : "1"}`}
               className="flex h-[50px] w-full items-center justify-center gap-2.5 rounded-[10px] border-[1.5px] border-[#ecedec] bg-white text-[15px] font-medium text-[#151717] transition hover:border-[#5865F2] hover:bg-[#5865F2]/[0.05] active:scale-[.99]"
             >
               <svg className="h-5 w-5 shrink-0 fill-[#5865F2]" viewBox="0 0 24 24" aria-hidden="true">
