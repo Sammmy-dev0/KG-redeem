@@ -8,11 +8,19 @@ export const dynamic = "force-dynamic";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; verify2fa?: string }>;
 }) {
   const user = await getSessionUser();
   if (user) redirect("/dashboard");
   const settings = await getSiteSettings();
-  const { error } = await searchParams;
-  return <AuthForm mode="login" siteName={settings.site_name} logoUrl={settings.logo_url} initialError={error ?? ""} />;
+  const { error, verify2fa } = await searchParams;
+  return (
+    <AuthForm
+      mode="login"
+      siteName={settings.site_name}
+      logoUrl={settings.logo_url}
+      initialError={error ?? ""}
+      initialVerify2fa={verify2fa === "1"}
+    />
+  );
 }

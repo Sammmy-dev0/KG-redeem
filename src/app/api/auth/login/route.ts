@@ -1,5 +1,13 @@
 import { NextResponse } from "next/server";
-import { sameOrigin, loginSchema, authenticate, createSession, clientIp } from "@/lib/auth";
+import {
+  sameOrigin,
+  loginSchema,
+  authenticate,
+  createSession,
+  clientIp,
+  issueUser2faChallenge,
+  userHas2fa,
+} from "@/lib/auth";
 
 const MESSAGES = {
   invalid: ["Invalid credentials", 401],
@@ -18,6 +26,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error }, { status });
   }
 
+  if (!result.viaRecovery && (await userHas2fa(result.userId))) {
+    await issueUser2faChallenge(result.userId, parsed.data.remember, req);
+    return NextResponse.json({ ok: true, requires2fa: true });
+  }
+
   await createSession(result.userId, parsed.data.remember, req);
-  return NextResponse.json({ ok: true, mustResetPassword: result.viaRecovery });
+  return NextResponse.json({ ok: true, requires2fa: false, mustResetPassword: result.viaRecovery });
 }

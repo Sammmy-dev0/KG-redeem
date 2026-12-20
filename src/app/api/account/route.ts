@@ -3,7 +3,14 @@ import argon2 from "argon2";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { pool } from "@/lib/db";
-import { getSessionUser, sameOrigin, clientIp, createSession, endAllSessions } from "@/lib/auth";
+import {
+  getSessionUser,
+  sameOrigin,
+  clientIp,
+  createSession,
+  endAllSessions,
+  ensureCustomer2faSchema,
+} from "@/lib/auth";
 import { hmac, normalizeCode, newRecoveryCode, formatRecoveryCode } from "@/lib/crypto";
 
 const schema = z.discriminatedUnion("action", [
@@ -28,15 +35,20 @@ const schema = z.discriminatedUnion("action", [
 export async function GET() {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Please log in" }, { status: 401 });
-  const { rows } = await pool.query(
-    `SELECT encode(token_hash, 'hex') AS id, ip::text AS ip, user_agent, created_at, expires_at
-       FROM sessions
-      WHERE user_id = $1 AND expires_at > now()
-      ORDER BY created_at DESC`,
-    [user.id]
-  );
+  await ensureCustomer2faSchema();
+  const [{ rows }, { rows: uRows }] = await Promise.all([
+    pool.query(
+      `SELECT encode(token_hash, 'hex') AS id, ip::text AS ip, user_agent, created_at, expires_at
+         FROM sessions
+        WHERE user_id = $1 AND expires_at > now()
+        ORDER BY created_at DESC`,
+      [user.id]
+    ),
+    pool.query(`SELECT totp_enabled FROM users WHERE id = $1`, [user.id]),
+  ]);
   return NextResponse.json(
     {
+      totpEnabled: Boolean(uRows[0]?.totp_enabled),
       sessions: rows.map((r) => ({ ...r, current: r.id === user.session_id })),
     },
     { headers: { "Cache-Control": "no-store" } }

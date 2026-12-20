@@ -30,11 +30,13 @@ export default function AuthForm({
   mode,
   siteName,
   initialError = "",
+  initialVerify2fa = false,
 }: {
   mode: "login" | "signup";
   siteName: string;
   logoUrl: string | null;
   initialError?: string;
+  initialVerify2fa?: boolean;
 }) {
   const router = useRouter();
   const [method, setMethod] = useState<"password" | "recovery">("password");
@@ -46,6 +48,8 @@ export default function AuthForm({
   const [remember, setRemember] = useState(true);
   const [showForgot, setShowForgot] = useState(false);
   const [showPw, setShowPw] = useState<Record<string, boolean>>({});
+  const [step2fa, setStep2fa] = useState(initialVerify2fa && mode === "login");
+  const [tfaCode, setTfaCode] = useState("");
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -78,10 +82,32 @@ export default function AuthForm({
 
     if (mode === "signup") {
       setRecoveryCode(data.recoveryCode);
+    } else if (data.requires2fa) {
+      setStep2fa(true);
+      setTfaCode("");
     } else {
       router.push(data.mustResetPassword ? "/dashboard/settings?reset=1" : "/dashboard");
       router.refresh();
     }
+  }
+
+  async function submit2fa(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    const res = await fetch("/api/auth/login/verify-2fa", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: tfaCode }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) {
+      setError(data.error ?? "Invalid 6-digit code.");
+      return;
+    }
+    router.push("/dashboard");
+    router.refresh();
   }
 
   const togglePw = (name: string) => setShowPw((s) => ({ ...s, [name]: !s[name] }));
@@ -188,6 +214,52 @@ export default function AuthForm({
               </button>
             </div>
           </div>
+        ) : step2fa ? (
+          <form onSubmit={submit2fa} className="flex flex-col gap-3">
+            <h1 className="text-xl font-semibold text-[#151717]">Two-Factor Verification</h1>
+            <p className="text-xs leading-relaxed text-[#6b7280]">
+              Enter the 6-digit code from your authenticator app to finish logging in.
+            </p>
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-semibold text-[#151717]">6-digit authenticator code</span>
+              <div className={inputWrap}>
+                <KeyRound className="h-5 w-5 shrink-0 text-[#151717]" aria-hidden="true" />
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  maxLength={6}
+                  autoComplete="one-time-code"
+                  placeholder="123456"
+                  value={tfaCode}
+                  onChange={(e) => setTfaCode(e.target.value)}
+                  className={`${inputEl} font-mono tracking-widest`}
+                />
+              </div>
+            </label>
+            {error && (
+              <p role="alert" className="rounded-[10px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+                {error}
+              </p>
+            )}
+            <button
+              disabled={busy}
+              className="mt-2 h-[50px] w-full cursor-pointer rounded-[10px] bg-[#151717] text-[15px] font-medium text-white transition hover:bg-[#252727] active:scale-[.99] disabled:opacity-60"
+            >
+              {busy ? "Verifying…" : "Verify & Log in"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setStep2fa(false);
+                setError("");
+                setTfaCode("");
+              }}
+              className="mt-1 text-center text-sm font-medium text-[#2d79f3] hover:underline"
+            >
+              &larr; Back to login
+            </button>
+          </form>
         ) : (
           <form onSubmit={submit} className="flex flex-col gap-3">
             <h1 className="text-xl font-semibold text-[#151717]">

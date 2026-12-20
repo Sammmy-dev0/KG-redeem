@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Shield, Trash2 } from "lucide-react";
+import { Shield, Trash2, Smartphone, Copy, Check } from "lucide-react";
 import { formatCustomerTimestamp, getLocalTzAbbreviation } from "@/lib/timeDisplay";
 
 const card =
@@ -200,13 +200,68 @@ export function Settings({ username, email, reset }: { username: string; email: 
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [code, setCode] = useState("");
   const [sessions, setSessions] = useState<any[]>([]);
+  const [totpEnabled, setTotpEnabled] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState("");
+  const [manualKey, setManualKey] = useState("");
+  const [tfaProof, setTfaProof] = useState("");
+  const [tfaCode, setTfaCode] = useState("");
+  const [tfaBusy, setTfaBusy] = useState(false);
+  const [copiedKey, setCopiedKey] = useState(false);
 
   const loadSessions = useCallback(() => {
     fetch("/api/account", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setSessions(d.sessions ?? []))
+      .then((d) => {
+        if (!d) return;
+        setSessions(d.sessions ?? []);
+        setTotpEnabled(Boolean(d.totpEnabled));
+      })
       .catch(() => {});
   }, []);
+
+  async function start2faSetup() {
+    setMsg(null);
+    setTfaBusy(true);
+    const r = await fetch("/api/account/2fa", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "setup" }),
+    });
+    const d = await r.json().catch(() => ({}));
+    setTfaBusy(false);
+    if (!r.ok) {
+      setMsg({ ok: false, t: d.error ?? "Could not start 2FA setup." });
+      return;
+    }
+    setQrDataUrl(d.qrDataUrl);
+    setManualKey(d.manualKey);
+  }
+
+  async function submit2fa(action: "enable" | "disable", e: React.FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    setTfaBusy(true);
+    const r = await fetch("/api/account/2fa", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, proof: tfaProof, code: tfaCode }),
+    });
+    const d = await r.json().catch(() => ({}));
+    setTfaBusy(false);
+    if (!r.ok) {
+      setMsg({ ok: false, t: d.error ?? "2FA update failed." });
+      return;
+    }
+    setQrDataUrl("");
+    setManualKey("");
+    setTfaProof("");
+    setTfaCode("");
+    setMsg({
+      ok: true,
+      t: action === "enable" ? "Two-Factor Auth (2FA) enabled." : "Two-Factor Auth (2FA) disabled.",
+    });
+    loadSessions();
+  }
 
   useEffect(() => {
     loadSessions();
@@ -325,6 +380,141 @@ export function Settings({ username, email, reset }: { username: string; email: 
         </button>
         <p className="text-xs text-[#A5B5A9]">Your previous recovery code will be invalidated immediately.</p>
       </form>
+
+      <div className={`${card} space-y-4 p-6`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 font-semibold">
+            <Smartphone className="h-4 w-4 text-[var(--vault-accent)]" /> Two-Factor Auth (2FA)
+          </h2>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+              totpEnabled
+                ? "bg-[var(--vault-accent)]/20 text-[var(--vault-accent)]"
+                : "border border-white/15 bg-white/5 text-[#A5B5A9]"
+            }`}
+          >
+            {totpEnabled ? "Enabled" : "Optional · Off"}
+          </span>
+        </div>
+
+        {!totpEnabled ? (
+          !qrDataUrl ? (
+            <div className="space-y-3">
+              <p className="text-xs leading-relaxed text-[#A5B5A9]">
+                Add an extra layer of security with an authenticator app (Google Authenticator, Authy, or 1Password).
+                If you lose your phone, you can still sign in using your 24-character Recovery Code.
+              </p>
+              <button
+                type="button"
+                disabled={tfaBusy}
+                onClick={start2faSetup}
+                className="rounded-xl bg-[var(--vault-accent)] px-5 py-2.5 text-sm font-semibold text-[#071B10] transition hover:brightness-110 disabled:opacity-50"
+              >
+                {tfaBusy ? "Generating…" : "Enable Two-Factor Auth (2FA)"}
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={(e) => submit2fa("enable", e)} className="space-y-3">
+              <div className="flex flex-wrap items-center gap-4">
+                <img
+                  src={qrDataUrl}
+                  alt="2FA QR Code"
+                  className="h-32 w-32 rounded-xl border border-white/15 bg-white p-1"
+                />
+                <div className="min-w-0 flex-1 space-y-1.5 text-xs">
+                  <p className="font-medium text-white">1. Scan QR in your authenticator app</p>
+                  <p className="text-[#A5B5A9]">Or enter this setup key manually:</p>
+                  <div className="flex items-center gap-1.5">
+                    <code className="truncate rounded-lg border border-white/15 bg-[var(--vault-bg)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--vault-accent)]">
+                      {manualKey}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(manualKey).catch(() => {});
+                        setCopiedKey(true);
+                        setTimeout(() => setCopiedKey(false), 1500);
+                      }}
+                      className="rounded-lg border border-white/15 bg-[var(--vault-bg)] p-1.5 text-[#A5B5A9] hover:text-white"
+                      title="Copy setup key"
+                    >
+                      {copiedKey ? <Check className="h-4 w-4 text-[var(--vault-accent)]" /> : <Copy className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <input
+                type="password"
+                required
+                value={tfaProof}
+                onChange={(e) => setTfaProof(e.target.value)}
+                placeholder="Confirm password or 24-char recovery code"
+                className={inp}
+              />
+              <input
+                type="text"
+                required
+                maxLength={6}
+                value={tfaCode}
+                onChange={(e) => setTfaCode(e.target.value)}
+                placeholder="Enter 6-digit code from authenticator app"
+                className={`${inp} font-mono tracking-widest`}
+              />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  disabled={tfaBusy}
+                  className="rounded-xl bg-[var(--vault-accent)] px-5 py-2.5 text-sm font-semibold text-[#071B10] transition hover:brightness-110 disabled:opacity-50"
+                >
+                  {tfaBusy ? "Verifying…" : "Verify & Enable 2FA"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQrDataUrl("");
+                    setManualKey("");
+                    setTfaProof("");
+                    setTfaCode("");
+                  }}
+                  className="rounded-xl border border-white/15 px-4 py-2.5 text-sm transition hover:bg-white/5"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )
+        ) : (
+          <form onSubmit={(e) => submit2fa("disable", e)} className="space-y-3">
+            <p className="text-xs leading-relaxed text-[#A5B5A9]">
+              2FA is protecting your account on login. Enter your password + 6-digit authenticator code (or just your
+              24-character recovery code if you lost your device) to disable it.
+            </p>
+            <input
+              type="password"
+              required
+              value={tfaProof}
+              onChange={(e) => setTfaProof(e.target.value)}
+              placeholder="Current password or 24-char recovery code"
+              className={inp}
+            />
+            <input
+              type="text"
+              maxLength={6}
+              value={tfaCode}
+              onChange={(e) => setTfaCode(e.target.value)}
+              placeholder="6-digit code (not needed if using recovery code)"
+              className={`${inp} font-mono tracking-widest`}
+            />
+            <button
+              type="submit"
+              disabled={tfaBusy}
+              className="rounded-xl border border-red-400/35 bg-red-500/15 px-5 py-2.5 text-sm font-medium text-red-200 transition hover:bg-red-500/25 disabled:opacity-50"
+            >
+              {tfaBusy ? "Disabling…" : "Disable 2FA"}
+            </button>
+          </form>
+        )}
+      </div>
 
       <div className={`${card} space-y-3 p-6`}>
         <div className="flex flex-wrap items-center justify-between gap-2">

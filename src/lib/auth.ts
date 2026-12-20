@@ -1,10 +1,11 @@
 import argon2 from "argon2";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { pool } from "./db";
-import { hmac, sha256, newRecoveryCode, normalizeCode } from "./crypto";
+import { decrypt, hmac, sha256, newRecoveryCode, normalizeCode } from "./crypto";
+import { verifyTotpCode } from "./totp";
 
 export const signupSchema = z
   .object({
@@ -245,3 +246,135 @@ export async function destroySession() {
 }
 
 export const endAllSessions = (userId: string) => pool.query(`DELETE FROM sessions WHERE user_id = $1`, [userId]);
+
+let customer2faPromise: Promise<void> | null = null;
+export function ensureCustomer2faSchema() {
+  if (!customer2faPromise) {
+    customer2faPromise = (async () => {
+      await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret_enc bytea`);
+      await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_enc bytea`);
+      await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled boolean NOT NULL DEFAULT false`);
+      await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step bigint`);
+    })().catch((err) => {
+      customer2faPromise = null;
+      throw err;
+    });
+  }
+  return customer2faPromise;
+}
+
+export async function userHas2fa(userId: string): Promise<boolean> {
+  await ensureCustomer2faSchema();
+  const { rows } = await pool.query(
+    `SELECT totp_enabled, totp_secret_enc FROM users WHERE id = $1 LIMIT 1`,
+    [userId]
+  );
+  return Boolean(rows[0]?.totp_enabled && rows[0]?.totp_secret_enc);
+}
+
+function signUser2faChallenge(userId: string, remember: boolean, expMs: number, nonce: string): string {
+  const payload = Buffer.from(JSON.stringify({ userId, remember, expMs, nonce })).toString("base64url");
+  const sig = hmac(`user2fa:${payload}`).toString("base64url");
+  return `${payload}.${sig}`;
+}
+
+function verifyUser2faChallengeToken(cookieVal: string): { userId: string; remember: boolean } | null {
+  const dot = cookieVal.indexOf(".");
+  if (dot <= 0) return null;
+  const payload = cookieVal.slice(0, dot);
+  const sig = cookieVal.slice(dot + 1);
+  const expected = hmac(`user2fa:${payload}`).toString("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+      userId?: string;
+      remember?: boolean;
+      expMs?: number;
+    };
+    if (!parsed.userId || !parsed.expMs || parsed.expMs < Date.now()) return null;
+    return { userId: parsed.userId, remember: Boolean(parsed.remember) };
+  } catch {
+    return null;
+  }
+}
+
+export async function issueUser2faChallenge(userId: string, remember: boolean, req: Request) {
+  const jar = await cookies();
+  const token = signUser2faChallenge(userId, remember, Date.now() + 5 * 60 * 1000, randomBytes(12).toString("hex"));
+  jar.set("sid_2fa", token, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/api/auth",
+    secure: isSecureRequest(req),
+    maxAge: 300,
+  });
+}
+
+export async function verifyUser2faChallenge(
+  code: string,
+  req: Request
+): Promise<"ok" | "expired" | "locked" | "invalid"> {
+  await ensureCustomer2faSchema();
+  const jar = await cookies();
+  const raw = jar.get("sid_2fa")?.value;
+  const parsed = raw ? verifyUser2faChallengeToken(raw) : null;
+  if (!parsed) return "expired";
+
+  const ip = clientIp(req);
+  const key = `user:2fa:${parsed.userId}`;
+  const {
+    rows: [counts],
+  } = await pool.query(
+    `SELECT count(*) FILTER (WHERE identifier = $1)::int AS by_id,
+            count(*) FILTER (WHERE ip = $2 AND $2 IS NOT NULL)::int AS by_ip
+       FROM login_attempts
+      WHERE NOT success AND created_at > now() - interval '15 minutes'`,
+    [key, ip]
+  );
+  if (counts.by_id >= 5 || counts.by_ip >= 30) return "locked";
+
+  const { rows } = await pool.query(
+    `SELECT id, status, totp_enabled, totp_secret_enc, totp_last_step
+       FROM users
+      WHERE id = $1 AND status = 'active' AND totp_enabled = true
+      LIMIT 1`,
+    [parsed.userId]
+  );
+  const u = rows[0] as
+    | {
+        id: string;
+        status: string;
+        totp_enabled: boolean;
+        totp_secret_enc: Buffer | null;
+        totp_last_step: string | number | null;
+      }
+    | undefined;
+  if (!u || !u.totp_secret_enc) return "expired";
+
+  const secret = decrypt(u.totp_secret_enc);
+  const lastStep = u.totp_last_step !== null ? Number(u.totp_last_step) : null;
+  const res = verifyTotpCode(secret, code, Date.now(), 1, lastStep);
+
+  if (!res.valid) {
+    await pool.query(`INSERT INTO login_attempts (identifier, ip, success) VALUES ($1, $2, false)`, [key, ip]);
+    return "invalid";
+  }
+
+  if (res.matchedStep !== undefined) {
+    await pool.query(`UPDATE users SET totp_last_step = $2, last_login_at = now() WHERE id = $1`, [
+      u.id,
+      res.matchedStep,
+    ]);
+  }
+  jar.set("sid_2fa", "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/api/auth",
+    secure: isSecureRequest(req),
+    maxAge: 0,
+  });
+  await createSession(u.id, parsed.remember, req);
+  return "ok";
+}

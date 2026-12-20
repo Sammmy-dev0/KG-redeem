@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { createSession } from "@/lib/auth";
+import { createSession, issueUser2faChallenge, userHas2fa } from "@/lib/auth";
 import { getDiscordConfig, getRequestOrigin, upsertDiscordUser } from "@/lib/discord";
 
 function safeMatch(a: string, b: string): boolean {
@@ -106,6 +106,11 @@ export async function GET(req: Request) {
 
   if ("error" in result) {
     return fail(result.error);
+  }
+
+  if (await userHas2fa(result.userId)) {
+    await issueUser2faChallenge(result.userId, remember, req);
+    return NextResponse.redirect(`${origin}/login?verify2fa=1`);
   }
 
   await createSession(result.userId, remember, req);

@@ -11,12 +11,20 @@ CREATE TABLE IF NOT EXISTS users (
   discord_id text UNIQUE,
   timezone text,
   timezone_updated_at timestamptz,
+  totp_secret_enc bytea,
+  totp_pending_enc bytea,
+  totp_enabled boolean NOT NULL DEFAULT false,
+  totp_last_step bigint,
   created_at timestamptz NOT NULL DEFAULT now(),
   last_login_at timestamptz
 );
 ALTER TABLE users ADD COLUMN IF NOT EXISTS discord_id text UNIQUE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone_updated_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret_enc bytea;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_enc bytea;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step bigint;
 
 CREATE TABLE IF NOT EXISTS admin_users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
