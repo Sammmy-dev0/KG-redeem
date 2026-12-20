@@ -287,14 +287,14 @@ export function Settings({ username, email, reset }: { username: string; email: 
   }
 
   return (
-    <main className="mx-auto max-w-2xl space-y-6 px-4 pb-20 sm:px-6">
+    <main className="mx-auto max-w-6xl space-y-6 px-4 pb-20 sm:px-6">
       <h1 className="text-3xl font-semibold">Account Settings</h1>
-      <div className={`${card} p-5 text-sm`}>
+      <div className={`${card} flex flex-wrap items-center gap-x-8 gap-y-2 p-5 text-sm`}>
         <p>
           <span className="text-[#A5B5A9]">Username: </span>
           <strong className="text-white">{username}</strong>
         </p>
-        <p className="mt-1">
+        <p>
           <span className="text-[#A5B5A9]">Email: </span>
           <strong className="text-white">{email}</strong>
         </p>
@@ -326,14 +326,15 @@ export function Settings({ username, email, reset }: { username: string; email: 
         </div>
       )}
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-          postAction({ action: "change-password", proof: f.proof, newPassword: f.newPassword }, e.currentTarget);
-        }}
-        className={`${card} space-y-3 p-6`}
-      >
+      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+            postAction({ action: "change-password", proof: f.proof, newPassword: f.newPassword }, e.currentTarget);
+          }}
+          className={`${card} space-y-3 p-6`}
+        >
         <h2 className="font-semibold">Change Password</h2>
         <input
           name="proof"
@@ -556,6 +557,7 @@ export function Settings({ username, email, reset }: { username: string; email: 
             </div>
           ))}
         </div>
+      </div>
       </div>
     </main>
   );
