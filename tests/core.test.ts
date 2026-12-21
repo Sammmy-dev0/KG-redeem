@@ -377,3 +377,58 @@ describe("product purchase_url normalization", async () => {
     expect(() => normalizePurchaseUrl("data:text/html,hi")).toThrow();
   });
 });
+
+describe("discord poster helpers", async () => {
+  const { FIXED_DISCORD_AVATAR_PATH, resolveDiscordImageUrl, buildDiscordPosterPayload } = await import(
+    "@/lib/discordPoster"
+  );
+
+  it("normalizes banner and thumbnail URLs including GDrive, Dropbox, bare domains, and local assets", () => {
+    const origin = "https://kg-redeem.vercel.app";
+    expect(resolveDiscordImageUrl("", origin)).toBeUndefined();
+    expect(resolveDiscordImageUrl("/api/assets/abc-123", origin)).toBe(
+      "https://kg-redeem.vercel.app/api/assets/abc-123"
+    );
+    expect(
+      resolveDiscordImageUrl("https://drive.google.com/file/d/1AbCdEfGhIjK/view?usp=sharing", origin)
+    ).toBe("https://drive.google.com/uc?export=view&id=1AbCdEfGhIjK");
+    expect(resolveDiscordImageUrl("https://www.dropbox.com/s/xyz/banner.png?dl=0", origin)).toBe(
+      "https://www.dropbox.com/s/xyz/banner.png?raw=1"
+    );
+    expect(resolveDiscordImageUrl("cdn.example.com/banner.webp?v=2", origin)).toBe(
+      "https://cdn.example.com/banner.webp?v=2"
+    );
+    expect(() => resolveDiscordImageUrl("javascript:alert(1)", origin)).toThrow();
+    expect(() => resolveDiscordImageUrl("data:image/png;base64,AAA", origin)).toThrow();
+  });
+
+  it("builds a Discord payload with the fixed KG avatar and link buttons", () => {
+    const payload = buildDiscordPosterPayload(
+      {
+        senderName: "KG Keys",
+        title: "SPOTIFY LIFETIME",
+        color: "#E50914",
+        description: "- Lifetime Warranty\n- Instant delivery",
+        thumbnailUrl: "/api/assets/thumb-1",
+        bannerUrl: "https://cdn.example.com/banner.png",
+        buttons: [
+          { label: "Open a ticket", url: "https://discord.gg/kamigames", emoji: "🎫" },
+          { label: "Purchase", url: "kg-redeem.vercel.app/signup", emoji: "🛒" },
+        ],
+      },
+      "https://kg-redeem.vercel.app"
+    );
+
+    expect(payload.avatar_url).toBe(`https://kg-redeem.vercel.app${FIXED_DISCORD_AVATAR_PATH}`);
+    expect(payload.embeds[0].color).toBe(0xe50914);
+    expect(payload.embeds[0].thumbnail?.url).toBe("https://kg-redeem.vercel.app/api/assets/thumb-1");
+    expect(payload.embeds[0].image?.url).toBe("https://cdn.example.com/banner.png");
+    expect(payload.components?.[0].components).toHaveLength(2);
+    expect(payload.components?.[0].components[1]).toMatchObject({
+      type: 2,
+      style: 5,
+      label: "Purchase",
+      url: "https://kg-redeem.vercel.app/signup",
+    });
+  });
+});

@@ -51,6 +51,12 @@ import {
 } from "@/lib/editor";
 import { getSiteSettings } from "@/lib/settings";
 import { ensureProductPurchaseSchema, normalizePurchaseUrl } from "@/lib/products";
+import { getRequestOrigin } from "@/lib/discord";
+import {
+  buildDiscordPosterPayload,
+  ensureDiscordPosterSchema,
+  postDiscordPosterWebhook,
+} from "@/lib/discordPoster";
 import {
   attachmentInputSchema,
   fetchTicketMessages,
@@ -225,11 +231,11 @@ async function route(method: string, path: string, req: Request, body: Record<st
     }
 
     case "POST upload": {
-      const d = z.object({ dataUrl: z.string().min(10).max(2_800_000) }).parse(body);
-      const m = d.dataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
-      if (!m) return J({ error: "Logo must be PNG, JPEG, or WebP." }, 400);
+      const d = z.object({ dataUrl: z.string().min(10).max(6_000_000) }).parse(body);
+      const m = d.dataUrl.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
+      if (!m) return J({ error: "Image must be PNG, JPEG, WebP, or GIF." }, 400);
       const buf = Buffer.from(m[2], "base64");
-      if (buf.length === 0 || buf.length > 2 * 1024 * 1024) return J({ error: "Logo must be under 2 MB." }, 400);
+      if (buf.length === 0 || buf.length > 4 * 1024 * 1024) return J({ error: "Image must be under 4 MB." }, 400);
       const {
         rows: [asset],
       } = await pool.query(`INSERT INTO uploaded_assets (mime_type, data) VALUES ($1, $2) RETURNING id`, [m[1], buf]);
@@ -1894,6 +1900,145 @@ async function route(method: string, path: string, req: Request, body: Record<st
       if (!sent) {
         return J({ error: "Failed to send alert. Verify your Discord webhook URL is saved and valid." }, 400);
       }
+      return J({ ok: true });
+    }
+
+    case "GET discord-poster": {
+      await ensureDiscordPosterSchema();
+      const [{ rows: presets }, { rows: posts }] = await Promise.all([
+        pool.query(`SELECT id, label, webhook_masked, created_at FROM discord_webhook_presets ORDER BY created_at DESC`),
+        pool.query(
+          `SELECT id, channel_label, title, color, sender_name, description, thumbnail_url, banner_url, buttons, created_at
+             FROM discord_post_logs
+            ORDER BY created_at DESC
+            LIMIT 20`
+        ),
+      ]);
+      return J({ presets, posts });
+    }
+
+    case "POST discord-poster/presets": {
+      await ensureDiscordPosterSchema();
+      const d = z
+        .object({
+          label: z.string().min(1).max(60),
+          webhookUrl: z.string().min(10).max(500),
+        })
+        .parse(body);
+      const rawUrl = d.webhookUrl.trim();
+      if (!isValidDiscordWebhookUrl(rawUrl)) {
+        return J({ error: "Enter a valid Discord webhook URL (https://discord.com/api/webhooks/...)." }, 400);
+      }
+      const {
+        rows: [preset],
+      } = await pool.query(
+        `INSERT INTO discord_webhook_presets (label, webhook_enc, webhook_masked)
+         VALUES ($1, $2, $3)
+         RETURNING id, label, webhook_masked, created_at`,
+        [d.label.trim(), encrypt(rawUrl), maskWebhookUrl(rawUrl)]
+      );
+      return J({ preset }, 201);
+    }
+
+    case "POST discord-poster/presets/delete": {
+      await ensureDiscordPosterSchema();
+      const { id } = z.object({ id: uuid }).parse(body);
+      await pool.query(`DELETE FROM discord_webhook_presets WHERE id = $1`, [id]);
+      return J({ ok: true });
+    }
+
+    case "POST discord-poster/send": {
+      await ensureDiscordPosterSchema();
+      const d = z
+        .object({
+          presetId: uuid.nullish(),
+          webhookUrl: z.string().max(500).nullish(),
+          channelLabel: z.string().max(80).nullish(),
+          senderName: z.string().min(1).max(80),
+          title: z.string().min(1).max(256),
+          color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#e50914"),
+          description: z.string().min(1).max(4000),
+          thumbnailUrl: z.string().max(1000).nullish(),
+          bannerUrl: z.string().max(1000).nullish(),
+          buttons: z
+            .array(
+              z.object({
+                emoji: z.string().max(64).optional(),
+                label: z.string().max(80),
+                url: z.string().max(500),
+              })
+            )
+            .max(5)
+            .default([]),
+        })
+        .parse(body);
+
+      let targetWebhook = (d.webhookUrl ?? "").trim();
+      let resolvedLabel = d.channelLabel?.trim() || "";
+
+      if (d.presetId) {
+        const { rows } = await pool.query(
+          `SELECT label, webhook_enc FROM discord_webhook_presets WHERE id = $1 LIMIT 1`,
+          [d.presetId]
+        );
+        if (!rows[0]) return J({ error: "Saved webhook preset not found." }, 404);
+        targetWebhook = decrypt(rows[0].webhook_enc).trim();
+        if (!resolvedLabel) resolvedLabel = rows[0].label;
+      }
+
+      if (!targetWebhook || !isValidDiscordWebhookUrl(targetWebhook)) {
+        return J({ error: "Select a saved webhook or enter a valid Discord webhook URL." }, 400);
+      }
+
+      const origin = getRequestOrigin(req);
+      let payload;
+      try {
+        payload = buildDiscordPosterPayload(
+          {
+            senderName: d.senderName,
+            title: d.title,
+            color: d.color,
+            description: d.description,
+            thumbnailUrl: d.thumbnailUrl,
+            bannerUrl: d.bannerUrl,
+            buttons: d.buttons,
+          },
+          origin
+        );
+      } catch (err) {
+        return J({ error: (err as Error).message }, 400);
+      }
+
+      let sent: { messageId: string | null };
+      try {
+        sent = await postDiscordPosterWebhook(targetWebhook, payload);
+      } catch (err) {
+        return J({ error: `Discord rejected post: ${(err as Error).message}` }, 400);
+      }
+
+      await pool.query(
+        `INSERT INTO discord_post_logs
+           (channel_label, title, color, sender_name, description, thumbnail_url, banner_url, buttons)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)`,
+        [
+          resolvedLabel || maskWebhookUrl(targetWebhook),
+          d.title.trim(),
+          d.color,
+          d.senderName.trim(),
+          d.description,
+          d.thumbnailUrl?.trim() || null,
+          d.bannerUrl?.trim() || null,
+          JSON.stringify(d.buttons.filter((b) => b.label.trim() && b.url.trim())),
+        ]
+      );
+
+      return J({ ok: true, messageId: sent.messageId });
+    }
+
+    case "POST discord-poster/posts/delete": {
+      await ensureDiscordPosterSchema();
+      const { id } = z.object({ id: uuid }).parse(body);
+      await pool.query(`DELETE FROM discord_post_logs WHERE id = $1`, [id]);
       return J({ ok: true });
     }
   }

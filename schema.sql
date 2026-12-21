@@ -295,3 +295,24 @@ CREATE TABLE IF NOT EXISTS site_pages (
   updated_by uuid REFERENCES admin_users,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS discord_webhook_presets (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  label text NOT NULL,
+  webhook_enc bytea NOT NULL,
+  webhook_masked text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS discord_post_logs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  channel_label text,
+  title text NOT NULL,
+  color text NOT NULL DEFAULT '#e50914',
+  sender_name text NOT NULL DEFAULT 'Kami Games Keys',
+  description text NOT NULL,
+  thumbnail_url text,
+  banner_url text,
+  buttons jsonb NOT NULL DEFAULT '[]'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
