@@ -101,11 +101,13 @@ CREATE TABLE IF NOT EXISTS products (
   delivery_instructions text,
   delivery_order text NOT NULL DEFAULT 'fifo' CHECK (delivery_order IN ('fifo','lifo','random')),
   low_stock_threshold int NOT NULL DEFAULT 5,
+  purchase_url text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE products ADD COLUMN IF NOT EXISTS delivery_instructions text;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS delivery_order text NOT NULL DEFAULT 'fifo';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS low_stock_threshold int NOT NULL DEFAULT 5;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS purchase_url text;
 ALTER TABLE products ALTER COLUMN daily_replacement_limit SET DEFAULT 10;
 
 CREATE TABLE IF NOT EXISTS inventory (

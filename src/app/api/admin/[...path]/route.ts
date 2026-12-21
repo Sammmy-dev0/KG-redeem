@@ -50,6 +50,7 @@ import {
   getDefaultLegalTree,
 } from "@/lib/editor";
 import { getSiteSettings } from "@/lib/settings";
+import { ensureProductPurchaseSchema, normalizePurchaseUrl } from "@/lib/products";
 import {
   attachmentInputSchema,
   fetchTicketMessages,
@@ -117,6 +118,19 @@ const productSchema = z.object({
     .transform((v) => (v ? sanitizeRichHtml(v) : null)),
   delivery_order: z.enum(["fifo", "lifo", "random"]).default("fifo"),
   low_stock_threshold: z.number().int().min(0).max(500).default(5),
+  purchase_url: z
+    .string()
+    .max(500)
+    .nullish()
+    .transform((v, ctx) => {
+      if (v === undefined) return undefined;
+      try {
+        return normalizePurchaseUrl(v);
+      } catch (err) {
+        ctx.addIssue({ code: "custom", message: (err as Error).message });
+        return z.NEVER;
+      }
+    }),
 });
 
 const KEYS_BASE_SQL = `SELECT * FROM (
@@ -223,6 +237,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
     }
 
     case "GET products": {
+      await ensureProductPurchaseSchema();
       const { rows } = await pool.query(
         `SELECT p.*,
                 count(i.id) FILTER (WHERE i.status = 'available' AND (i.expires_at IS NULL OR i.expires_at > now()))::int AS stock_available,
@@ -239,14 +254,15 @@ async function route(method: string, path: string, req: Request, body: Record<st
     }
 
     case "POST products": {
+      await ensureProductPurchaseSchema();
       const d = productSchema.parse(body);
       const baseSlug = d.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "product";
       const slug = `${baseSlug}-${randomFrom("0123456789abcdef", 4).toLowerCase()}`;
       const {
         rows: [p],
       } = await pool.query(
-        `INSERT INTO products (slug, name, description, category, logo_url, price_cents, visible, available, daily_replacement_limit, transferable, transfer_rules, delivery_instructions, delivery_order, low_stock_threshold)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+        `INSERT INTO products (slug, name, description, category, logo_url, price_cents, visible, available, daily_replacement_limit, transferable, transfer_rules, delivery_instructions, delivery_order, low_stock_threshold, purchase_url)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
         [
           slug,
           d.name,
@@ -262,12 +278,14 @@ async function route(method: string, path: string, req: Request, body: Record<st
           d.delivery_instructions || null,
           d.delivery_order,
           d.low_stock_threshold,
+          d.purchase_url ?? null,
         ]
       );
       return J({ id: p.id }, 201);
     }
 
     case "POST products/update": {
+      await ensureProductPurchaseSchema();
       const { id, ...rest } = productSchema.partial().extend({ id: uuid }).parse(body);
       const sets = Object.entries(rest)
         .filter(([, v]) => v !== undefined)

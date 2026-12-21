@@ -53,7 +53,7 @@ export default function MarketplacePreviewWidget() {
             </div>
           </div>
           <p className="mt-3 flex-1 text-sm text-zinc-400">{p.description}</p>
-          <div className="mt-4 flex items-center justify-between gap-2 text-xs">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span
               className={`rounded-full border px-2.5 py-1 font-medium ${
                 p.in_stock
@@ -63,12 +63,32 @@ export default function MarketplacePreviewWidget() {
             >
               {p.in_stock ? "In stock" : "Out of stock"}
             </span>
-            <Link
-              href="/signup"
-              className="rounded-full bg-white px-4 py-1.5 font-semibold text-black transition hover:bg-zinc-200"
-            >
-              Redeem
-            </Link>
+            <div className="relative z-10 flex items-center gap-2">
+              {p.purchase_url &&
+                (p.purchase_url.startsWith("/") ? (
+                  <Link
+                    href={p.purchase_url}
+                    className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3.5 py-1.5 font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+                  >
+                    Buy Key ↗
+                  </Link>
+                ) : (
+                  <a
+                    href={p.purchase_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3.5 py-1.5 font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+                  >
+                    Buy Key ↗
+                  </a>
+                ))}
+              <Link
+                href="/signup"
+                className="rounded-full bg-white px-4 py-1.5 font-semibold text-black transition hover:bg-zinc-200"
+              >
+                Redeem
+              </Link>
+            </div>
           </div>
         </div>
       ))}

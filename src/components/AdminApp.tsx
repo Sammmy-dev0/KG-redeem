@@ -186,6 +186,7 @@ const blankProduct = {
   delivery_instructions: "",
   delivery_order: "fifo",
   low_stock_threshold: 5,
+  purchase_url: "",
 };
 
 function Products() {
@@ -232,6 +233,7 @@ function Products() {
       delivery_instructions: p.delivery_instructions ?? "",
       delivery_order: p.delivery_order ?? "fifo",
       low_stock_threshold: p.low_stock_threshold ?? 5,
+      purchase_url: p.purchase_url ?? "",
       price: p.price_cents == null ? "" : p.price_cents / 100,
     });
   };
@@ -302,6 +304,12 @@ function Products() {
             placeholder="Transfer rules (optional)"
             value={f.transfer_rules}
             onChange={(e) => set("transfer_rules", e.target.value)}
+          />
+          <input
+            className={`${inp} sm:col-span-2`}
+            placeholder="Buy Key Link — Discord, Telegram, Store URL, WhatsApp, or /path (optional)"
+            value={f.purchase_url}
+            onChange={(e) => set("purchase_url", e.target.value)}
           />
         </div>
 
@@ -409,6 +417,11 @@ function Products() {
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">
                   {p.name} <span className="text-xs text-[#6b7280]">{p.category}</span>
+                  {p.purchase_url && (
+                    <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                      Buy Link
+                    </span>
+                  )}
                 </p>
                 <p className={`text-xs ${p.stock_available === 0 ? "text-red-600 font-medium" : isLow ? "text-amber-600 font-medium" : "text-[#6b7280]"}`}>
                   {p.stock_available} in stock · {p.stock_assigned} sold · {p.stock_total} total

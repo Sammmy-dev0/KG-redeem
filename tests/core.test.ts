@@ -359,3 +359,21 @@ describe("admin security: single email, TOTP 2FA, and Discord webhook validation
     expect(maskWebhookUrl("https://discord.com/api/webhooks/123456/secretToken99")).toContain("secret••••••");
   });
 });
+
+describe("product purchase_url normalization", async () => {
+  const { normalizePurchaseUrl } = await import("@/lib/products");
+
+  it("supports Discord, Telegram, HTTPS, bare domains, and internal paths", () => {
+    expect(normalizePurchaseUrl("")).toBeNull();
+    expect(normalizePurchaseUrl("https://discord.gg/kamigames")).toBe("https://discord.gg/kamigames");
+    expect(normalizePurchaseUrl("discord.gg/kamigames")).toBe("https://discord.gg/kamigames");
+    expect(normalizePurchaseUrl("https://t.me/kamigames")).toBe("https://t.me/kamigames");
+    expect(normalizePurchaseUrl("tg://resolve?domain=kamigames")).toBe("tg://resolve?domain=kamigames");
+    expect(normalizePurchaseUrl("/dashboard/support")).toBe("/dashboard/support");
+  });
+
+  it("rejects unsafe schemes", () => {
+    expect(() => normalizePurchaseUrl("javascript:alert(1)")).toThrow();
+    expect(() => normalizePurchaseUrl("data:text/html,hi")).toThrow();
+  });
+});

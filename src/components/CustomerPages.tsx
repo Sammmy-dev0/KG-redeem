@@ -87,7 +87,7 @@ export function Marketplace() {
                 </div>
               </div>
               <p className="mt-3 flex-1 text-sm text-[#A5B5A9]">{p.description}</p>
-              <div className="mt-5 flex items-center gap-2 text-sm">
+              <div className="mt-5 flex flex-wrap items-center gap-2 text-sm">
                 <span
                   className={`rounded-full px-2.5 py-1 text-xs ${
                     p.in_stock ? "bg-[var(--vault-accent)]/15 text-[var(--vault-accent)]" : "bg-red-500/15 text-red-300"
@@ -95,26 +95,38 @@ export function Marketplace() {
                 >
                   {p.in_stock ? "In stock" : "Out of stock"}
                 </span>
-                {p.price_cents != null && (
-                  <span className="font-medium text-white">
-                    {new Intl.NumberFormat(undefined, {
-                      style: "currency",
-                      currency: p.currency || "USD",
-                    }).format(p.price_cents / 100)}
-                  </span>
-                )}
-                {p.in_stock ? (
-                  <Link
-                    href="/dashboard/redeem"
-                    className="ml-auto rounded-xl bg-[var(--vault-accent)] px-4 py-2 text-xs font-semibold text-[#071B10] transition hover:brightness-110"
-                  >
-                    Redeem Key
-                  </Link>
-                ) : (
-                  <span className="ml-auto rounded-xl border border-white/10 px-4 py-2 text-xs text-[#A5B5A9]">
-                    Unavailable
-                  </span>
-                )}
+                <div className="ml-auto flex items-center gap-2">
+                  {p.purchase_url &&
+                    (p.purchase_url.startsWith("/") ? (
+                      <Link
+                        href={p.purchase_url}
+                        className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white transition hover:border-[var(--vault-accent)]/60"
+                      >
+                        Buy Key ↗
+                      </Link>
+                    ) : (
+                      <a
+                        href={p.purchase_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white transition hover:border-[var(--vault-accent)]/60"
+                      >
+                        Buy Key ↗
+                      </a>
+                    ))}
+                  {p.in_stock ? (
+                    <Link
+                      href="/dashboard/redeem"
+                      className="rounded-xl bg-[var(--vault-accent)] px-4 py-2 text-xs font-semibold text-[#071B10] transition hover:brightness-110"
+                    >
+                      Redeem Key
+                    </Link>
+                  ) : (
+                    <span className="rounded-xl border border-white/10 px-4 py-2 text-xs text-[#A5B5A9]">
+                      Unavailable
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
           ))}
