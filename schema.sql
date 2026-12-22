@@ -316,3 +316,74 @@ CREATE TABLE IF NOT EXISTS discord_post_logs (
   buttons jsonb NOT NULL DEFAULT '[]'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS discord_ticket_config (
+  id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  application_id text NOT NULL DEFAULT '',
+  guild_id text NOT NULL DEFAULT '',
+  public_key text NOT NULL DEFAULT '',
+  bot_token_enc bytea,
+  bot_token_masked text,
+  support_category_id text,
+  purchase_category_id text,
+  log_channel_id text,
+  notify_channel_id text,
+  staff_role_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+  max_open_per_user integer NOT NULL DEFAULT 1,
+  channel_name_format text NOT NULL DEFAULT '{prefix}-{number}-{username}',
+  auto_dm_transcript boolean NOT NULL DEFAULT true,
+  next_ticket_number integer NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS discord_ticket_panels (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  panel_type text NOT NULL DEFAULT 'support',
+  target_channel_id text,
+  sent_message_id text,
+  accent_color text NOT NULL DEFAULT '#6c5ce7',
+  title text NOT NULL DEFAULT '',
+  banner_url text,
+  sections jsonb NOT NULL DEFAULT '[]'::jsonb,
+  button_label text NOT NULL DEFAULT 'Open a ticket',
+  button_emoji text NOT NULL DEFAULT '🎟️',
+  link_buttons jsonb NOT NULL DEFAULT '[]'::jsonb,
+  modal_title text NOT NULL DEFAULT 'Open a ticket',
+  field1_label text NOT NULL DEFAULT 'Order / Key / Product (optional)',
+  field1_placeholder text,
+  field1_required boolean NOT NULL DEFAULT false,
+  field2_label text NOT NULL DEFAULT 'How can we help?',
+  field2_placeholder text,
+  field2_required boolean NOT NULL DEFAULT true,
+  topics jsonb NOT NULL DEFAULT '[]'::jsonb,
+  welcome_title text NOT NULL DEFAULT 'Ticket Opened',
+  welcome_description text NOT NULL DEFAULT 'Staff will be with you shortly, please enter the details.',
+  category_id text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS discord_tickets (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ticket_number integer NOT NULL,
+  panel_id uuid REFERENCES discord_ticket_panels(id) ON DELETE SET NULL,
+  panel_type text NOT NULL DEFAULT 'support',
+  guild_id text NOT NULL,
+  channel_id text UNIQUE NOT NULL,
+  welcome_message_id text,
+  creator_discord_id text NOT NULL,
+  creator_username text NOT NULL,
+  topic text,
+  field1_value text,
+  field2_value text,
+  added_member_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+  claimed_by_id text,
+  claimed_by_name text,
+  status text NOT NULL DEFAULT 'open',
+  closed_by_id text,
+  closed_by_name text,
+  transcript_html text,
+  message_count integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  closed_at timestamptz
+);

@@ -432,3 +432,131 @@ describe("discord poster helpers", async () => {
     });
   });
 });
+
+describe("discord ticket bot helpers", async () => {
+  const { generateKeyPairSync, sign } = await import("node:crypto");
+  const {
+    verifyDiscordSignature,
+    extractModalValues,
+    formatTicketChannelName,
+    memberIsStaff,
+    buildTicketPanelPayload,
+    buildOpenTicketModal,
+    renderTranscriptHtml,
+  } = await import("@/lib/discordBot");
+
+  it("verifies valid Ed25519 Discord interaction signatures and rejects tampering", () => {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const spki = publicKey.export({ type: "spki", format: "der" }) as Buffer;
+    const rawPubHex = spki.subarray(spki.length - 32).toString("hex");
+    const ts = "1700000000";
+    const body = JSON.stringify({ type: 1 });
+    const sigHex = sign(null, Buffer.from(ts + body, "utf8"), privateKey).toString("hex");
+
+    expect(verifyDiscordSignature(body, sigHex, ts, rawPubHex)).toBe(true);
+    expect(verifyDiscordSignature(body + " ", sigHex, ts, rawPubHex)).toBe(false);
+    expect(verifyDiscordSignature(body, "00".repeat(64), ts, rawPubHex)).toBe(false);
+  });
+
+  it("extracts values from modern Label (type 18) modals with StringSelect and TextInput", () => {
+    const values = extractModalValues([
+      {
+        type: 18,
+        component: { type: 3, custom_id: "topic", values: ["Key redemption"] },
+      },
+      {
+        type: 18,
+        component: { type: 4, custom_id: "field1", value: "  Netflix Premium  " },
+      },
+      {
+        type: 1,
+        components: [{ type: 4, custom_id: "field2", value: "Need TV code help" }],
+      },
+    ]);
+    expect(values).toEqual({
+      topic: "Key redemption",
+      field1: "Netflix Premium",
+      field2: "Need TV code help",
+    });
+  });
+
+  it("formats ticket channel names and evaluates staff permissions cleanly", () => {
+    expect(formatTicketChannelName("{prefix}-{number}-{username}", 42, "purchase", "Nayem.GG!")).toBe(
+      "buy-0042-nayem-gg"
+    );
+    expect(formatTicketChannelName("{prefix}-{number}-{username}", 7, "support", "Sammy")).toBe(
+      "ticket-0007-sammy"
+    );
+
+    expect(memberIsStaff({ permissions: "8", roles: [] }, [])).toBe(true);
+    expect(memberIsStaff({ permissions: "0", roles: ["role_staff"] }, ["role_staff"])).toBe(true);
+    expect(memberIsStaff({ permissions: "2048", roles: ["customer_role"] }, ["role_staff"])).toBe(false);
+  });
+
+  it("builds V2 support container panels and purchase product modals accurately", () => {
+    const supportPanel = {
+      id: "11111111-1111-1111-1111-111111111111",
+      name: "KG Support",
+      panel_type: "support" as const,
+      target_channel_id: null,
+      sent_message_id: null,
+      accent_color: "#6c5ce7",
+      title: "Support",
+      banner_url: "/api/assets/banner-1",
+      sections: [
+        { text: "### Need help?", dividerAfter: true },
+        { text: "**Topics**\n- General", dividerAfter: false },
+      ],
+      button_label: "Open a ticket",
+      button_emoji: "🎟️",
+      link_buttons: [{ label: "Site", url: "https://kg-redeem.vercel.app" }],
+      modal_title: "Open a ticket",
+      field1_label: "Order / Key",
+      field1_placeholder: "Optional",
+      field1_required: false,
+      field2_label: "How can we help?",
+      field2_placeholder: "Describe issue",
+      field2_required: true,
+      topics: [{ value: "General", label: "General", description: "Questions", emoji: "❓" }],
+      welcome_title: "Support Opened",
+      welcome_description: "Wait here",
+      category_id: null,
+      created_at: "",
+    };
+
+    const payload = buildTicketPanelPayload(supportPanel, "https://kg-redeem.vercel.app");
+    expect((payload as { flags?: number }).flags).toBe(32768);
+    expect((payload as { components: Array<{ type: number }> }).components[0].type).toBe(17);
+
+    const purchaseModal = buildOpenTicketModal(
+      {
+        ...supportPanel,
+        panel_type: "purchase",
+        modal_title: "Purchase Ticket Information",
+        field1_label: "What do you wanna buy?",
+        field1_required: true,
+        field2_label: "",
+        topics: [],
+      },
+      "SPOTIFY LIFETIME"
+    );
+    expect(purchaseModal.type).toBe(9);
+    expect(purchaseModal.data.title).toBe("Purchase Ticket Information");
+    expect(purchaseModal.data.components).toHaveLength(1);
+  });
+
+  it("renders HTML transcripts safely in chronological order", () => {
+    const html = renderTranscriptHtml({
+      ticketNumber: 42,
+      panelName: "Purchase Products",
+      creatorUsername: "Nayem",
+      topic: null,
+      messages: [
+        { id: "2", timestamp: "2026-12-22T10:05:00Z", content: "Second <script>xss()</script>", author: { username: "Admin" } },
+        { id: "1", timestamp: "2026-12-22T10:00:00Z", content: "First hello", author: { username: "Nayem" } },
+      ],
+    });
+    expect(html.indexOf("First hello")).toBeLessThan(html.indexOf("Second &lt;script&gt;xss()&lt;/script&gt;"));
+    expect(html).not.toContain("<script>xss()");
+  });
+});

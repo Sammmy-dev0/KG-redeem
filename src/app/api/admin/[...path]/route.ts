@@ -58,6 +58,17 @@ import {
   postDiscordPosterWebhook,
 } from "@/lib/discordPoster";
 import {
+  buildTicketPanelPayload,
+  discordRest,
+  ensureDiscordTicketsSchema,
+  fetchAllChannelMessages,
+  getDiscordTicketConfig,
+  renderTranscriptHtml,
+  saveBotCredentials,
+  sendDiscordFileMessage,
+  type DiscordTicketPanel,
+} from "@/lib/discordBot";
+import {
   attachmentInputSchema,
   fetchTicketMessages,
   getAdminAuthorLabel,
@@ -100,6 +111,8 @@ const redact = (b: Record<string, unknown>) =>
           "attachments",
           "email",
           "accessKey",
+          "botToken",
+          "publicKey",
         ].includes(k)
     )
   );
@@ -1951,8 +1964,11 @@ async function route(method: string, path: string, req: Request, body: Record<st
       await ensureDiscordPosterSchema();
       const d = z
         .object({
+          sendMode: z.enum(["webhook", "bot"]).default("webhook"),
           presetId: uuid.nullish(),
           webhookUrl: z.string().max(500).nullish(),
+          botChannelId: z.string().max(40).nullish(),
+          interactiveTicketPanelId: uuid.nullish(),
           channelLabel: z.string().max(80).nullish(),
           senderName: z.string().min(1).max(80),
           title: z.string().min(1).max(256),
@@ -1973,23 +1989,6 @@ async function route(method: string, path: string, req: Request, body: Record<st
         })
         .parse(body);
 
-      let targetWebhook = (d.webhookUrl ?? "").trim();
-      let resolvedLabel = d.channelLabel?.trim() || "";
-
-      if (d.presetId) {
-        const { rows } = await pool.query(
-          `SELECT label, webhook_enc FROM discord_webhook_presets WHERE id = $1 LIMIT 1`,
-          [d.presetId]
-        );
-        if (!rows[0]) return J({ error: "Saved webhook preset not found." }, 404);
-        targetWebhook = decrypt(rows[0].webhook_enc).trim();
-        if (!resolvedLabel) resolvedLabel = rows[0].label;
-      }
-
-      if (!targetWebhook || !isValidDiscordWebhookUrl(targetWebhook)) {
-        return J({ error: "Select a saved webhook or enter a valid Discord webhook URL." }, 400);
-      }
-
       const origin = getRequestOrigin(req);
       let payload;
       try {
@@ -2009,11 +2008,71 @@ async function route(method: string, path: string, req: Request, body: Record<st
         return J({ error: (err as Error).message }, 400);
       }
 
-      let sent: { messageId: string | null };
-      try {
-        sent = await postDiscordPosterWebhook(targetWebhook, payload);
-      } catch (err) {
-        return J({ error: `Discord rejected post: ${(err as Error).message}` }, 400);
+      if (d.interactiveTicketPanelId) {
+        const existingBtns = (payload.components?.[0]?.components ?? []) as unknown[];
+        const ticketBtn = {
+          type: 2,
+          style: 1,
+          custom_id: `kg_tkt:open:${d.interactiveTicketPanelId}:${encodeURIComponent(d.title.trim().slice(0, 40))}`,
+          label: "Open a ticket",
+          emoji: { name: "🎫" },
+        };
+        payload.components = [
+          {
+            type: 1,
+            components: [ticketBtn, ...existingBtns].slice(0, 5) as never[],
+          },
+        ];
+      }
+
+      let resolvedLabel = d.channelLabel?.trim() || "";
+      let messageId: string | null = null;
+
+      if (d.sendMode === "bot") {
+        const chId = d.botChannelId?.trim();
+        if (!chId) return J({ error: "Select a Discord channel to post via Ticket Bot." }, 400);
+        const cfg = await getDiscordTicketConfig();
+        if (!cfg.resolvedBotToken) {
+          return J({ error: "Bot Token is not configured yet in Discord Tickets → Bot Setup." }, 400);
+        }
+        try {
+          const botPayload = {
+            embeds: payload.embeds,
+            ...(payload.components ? { components: payload.components } : {}),
+          };
+          const sentBot = await discordRest<{ id?: string }>(cfg.resolvedBotToken, `/channels/${chId}/messages`, {
+            method: "POST",
+            body: botPayload,
+          });
+          messageId = sentBot.id ?? null;
+          if (!resolvedLabel) resolvedLabel = `Bot · #${chId.slice(-6)}`;
+        } catch (err) {
+          return J({ error: `Discord Bot post failed: ${(err as Error).message}` }, 400);
+        }
+      } else {
+        let targetWebhook = (d.webhookUrl ?? "").trim();
+
+        if (d.presetId) {
+          const { rows } = await pool.query(
+            `SELECT label, webhook_enc FROM discord_webhook_presets WHERE id = $1 LIMIT 1`,
+            [d.presetId]
+          );
+          if (!rows[0]) return J({ error: "Saved webhook preset not found." }, 404);
+          targetWebhook = decrypt(rows[0].webhook_enc).trim();
+          if (!resolvedLabel) resolvedLabel = rows[0].label;
+        }
+
+        if (!targetWebhook || !isValidDiscordWebhookUrl(targetWebhook)) {
+          return J({ error: "Select a saved webhook or enter a valid Discord webhook URL." }, 400);
+        }
+
+        try {
+          const sent = await postDiscordPosterWebhook(targetWebhook, payload);
+          messageId = sent.messageId;
+        } catch (err) {
+          return J({ error: `Discord rejected post: ${(err as Error).message}` }, 400);
+        }
+        if (!resolvedLabel) resolvedLabel = maskWebhookUrl(targetWebhook);
       }
 
       await pool.query(
@@ -2021,7 +2080,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
            (channel_label, title, color, sender_name, description, thumbnail_url, banner_url, buttons)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)`,
         [
-          resolvedLabel || maskWebhookUrl(targetWebhook),
+          resolvedLabel,
           d.title.trim(),
           d.color,
           d.senderName.trim(),
@@ -2032,13 +2091,361 @@ async function route(method: string, path: string, req: Request, body: Record<st
         ]
       );
 
-      return J({ ok: true, messageId: sent.messageId });
+      return J({ ok: true, messageId });
     }
 
     case "POST discord-poster/posts/delete": {
       await ensureDiscordPosterSchema();
       const { id } = z.object({ id: uuid }).parse(body);
       await pool.query(`DELETE FROM discord_post_logs WHERE id = $1`, [id]);
+      return J({ ok: true });
+    }
+
+    case "GET discord-tickets": {
+      const cfg = await getDiscordTicketConfig();
+      const [{ rows: panels }, { rows: tickets }] = await Promise.all([
+        pool.query(`SELECT * FROM discord_ticket_panels ORDER BY created_at ASC`),
+        pool.query(
+          `SELECT id, ticket_number, panel_id, panel_type, guild_id, channel_id, creator_discord_id,
+                  creator_username, topic, field1_value, field2_value, claimed_by_id, claimed_by_name,
+                  status, closed_by_id, closed_by_name, message_count,
+                  (transcript_html IS NOT NULL) AS has_transcript,
+                  created_at, closed_at
+             FROM discord_tickets
+            ORDER BY ticket_number DESC
+            LIMIT 100`
+        ),
+      ]);
+      return J({
+        config: {
+          application_id: cfg.application_id,
+          guild_id: cfg.guild_id,
+          public_key: cfg.public_key,
+          has_bot_token: Boolean(cfg.resolvedBotToken),
+          bot_token_masked: cfg.bot_token_masked || (cfg.resolvedBotToken ? "Configured via ENV" : null),
+          support_category_id: cfg.support_category_id,
+          purchase_category_id: cfg.purchase_category_id,
+          log_channel_id: cfg.log_channel_id,
+          notify_channel_id: cfg.notify_channel_id,
+          staff_role_ids: cfg.staff_role_ids,
+          max_open_per_user: cfg.max_open_per_user,
+          channel_name_format: cfg.channel_name_format,
+          auto_dm_transcript: cfg.auto_dm_transcript,
+          next_ticket_number: cfg.next_ticket_number,
+        },
+        panels,
+        tickets,
+      });
+    }
+
+    case "GET discord-tickets/transcript": {
+      await ensureDiscordTicketsSchema();
+      const url = new URL(req.url);
+      const id = uuid.parse(url.searchParams.get("id"));
+      const { rows } = await pool.query(
+        `SELECT ticket_number, panel_type, transcript_html FROM discord_tickets WHERE id = $1 LIMIT 1`,
+        [id]
+      );
+      if (!rows[0]?.transcript_html) return J({ error: "Transcript not found." }, 404);
+      const numStr = String(rows[0].ticket_number).padStart(4, "0");
+      return J({
+        html: rows[0].transcript_html,
+        filename: `transcript-${rows[0].panel_type === "purchase" ? "buy" : "ticket"}-${numStr}.html`,
+      });
+    }
+
+    case "POST discord-tickets/config": {
+      if (admin.role !== "owner") return J({ error: "Owner role required" }, 403);
+      const d = z
+        .object({
+          application_id: z.string().min(5).max(40),
+          guild_id: z.string().min(5).max(40),
+          public_key: z.string().max(128).optional(),
+          bot_token: z.string().max(300).optional(),
+          support_category_id: z.string().max(40).nullish(),
+          purchase_category_id: z.string().max(40).nullish(),
+          log_channel_id: z.string().max(40).nullish(),
+          notify_channel_id: z.string().max(40).nullish(),
+          staff_role_ids: z.array(z.string().max(40)).max(20).optional(),
+          max_open_per_user: z.number().int().min(0).max(10).optional(),
+          channel_name_format: z.string().min(3).max(60).optional(),
+          auto_dm_transcript: z.boolean().optional(),
+        })
+        .parse(body);
+
+      await saveBotCredentials({
+        applicationId: d.application_id,
+        guildId: d.guild_id,
+        publicKey: d.public_key,
+        botToken: d.bot_token,
+        supportCategoryId: d.support_category_id ?? null,
+        purchaseCategoryId: d.purchase_category_id ?? null,
+        logChannelId: d.log_channel_id ?? null,
+        notifyChannelId: d.notify_channel_id ?? null,
+        staffRoleIds: d.staff_role_ids,
+        maxOpenPerUser: d.max_open_per_user,
+        channelNameFormat: d.channel_name_format,
+        autoDmTranscript: d.auto_dm_transcript,
+      });
+      return J({ ok: true });
+    }
+
+    case "POST discord-tickets/guild-info": {
+      const cfg = await getDiscordTicketConfig();
+      const guildId = z.string().max(40).optional().parse((body as { guildId?: string }).guildId) || cfg.guild_id;
+      if (!cfg.resolvedBotToken) {
+        return J({ error: "Save your Discord Bot Token first to fetch server channels & roles." }, 400);
+      }
+      if (!guildId) {
+        return J({ error: "Enter your Discord Server (Guild) ID first." }, 400);
+      }
+      try {
+        const [guild, channels, roles] = await Promise.all([
+          discordRest<{ id: string; name: string }>(cfg.resolvedBotToken, `/guilds/${guildId}`),
+          discordRest<Array<{ id: string; name: string; type: number; parent_id?: string | null; position?: number }>>(
+            cfg.resolvedBotToken,
+            `/guilds/${guildId}/channels`
+          ),
+          discordRest<Array<{ id: string; name: string; color: number; position: number; managed: boolean }>>(
+            cfg.resolvedBotToken,
+            `/guilds/${guildId}/roles`
+          ),
+        ]);
+        const categories = channels
+          .filter((c) => c.type === 4)
+          .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+        const textChannels = channels
+          .filter((c) => c.type === 0 || c.type === 5)
+          .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+        const cleanRoles = roles
+          .filter((r) => r.name !== "@everyone")
+          .sort((a, b) => b.position - a.position);
+
+        return J({ guild, categories, textChannels, roles: cleanRoles });
+      } catch (err) {
+        return J({ error: `Discord API failed: ${(err as Error).message}. Check Bot Token & make sure the Bot is invited to Guild ${guildId}.` }, 400);
+      }
+    }
+
+    case "POST discord-tickets/panels/save": {
+      await ensureDiscordTicketsSchema();
+      const d = z
+        .object({
+          id: uuid.nullish(),
+          name: z.string().min(1).max(80),
+          panel_type: z.enum(["support", "purchase"]).default("support"),
+          target_channel_id: z.string().max(40).nullish(),
+          accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#6c5ce7"),
+          title: z.string().max(256).default(""),
+          banner_url: z.string().max(1000).nullish(),
+          sections: z
+            .array(z.object({ text: z.string().max(4000), dividerAfter: z.boolean().default(false) }))
+            .max(10)
+            .default([]),
+          button_label: z.string().min(1).max(80).default("Open a ticket"),
+          button_emoji: z.string().max(64).default("🎟️"),
+          link_buttons: z
+            .array(z.object({ emoji: z.string().max(64).optional(), label: z.string().max(80), url: z.string().max(500) }))
+            .max(4)
+            .default([]),
+          modal_title: z.string().min(1).max(45).default("Open a ticket"),
+          field1_label: z.string().max(45).default(""),
+          field1_placeholder: z.string().max(100).nullish(),
+          field1_required: z.boolean().default(false),
+          field2_label: z.string().max(45).default(""),
+          field2_placeholder: z.string().max(100).nullish(),
+          field2_required: z.boolean().default(false),
+          topics: z
+            .array(
+              z.object({
+                value: z.string().min(1).max(100),
+                label: z.string().min(1).max(100),
+                description: z.string().max(100).optional(),
+                emoji: z.string().max(64).optional(),
+              })
+            )
+            .max(25)
+            .default([]),
+          welcome_title: z.string().min(1).max(256).default("Ticket Opened"),
+          welcome_description: z.string().min(1).max(4000).default("Staff will be with you shortly."),
+          category_id: z.string().max(40).nullish(),
+        })
+        .parse(body);
+
+      if (d.id) {
+        const { rows } = await pool.query(
+          `UPDATE discord_ticket_panels
+              SET name=$2, panel_type=$3, target_channel_id=$4, accent_color=$5, title=$6, banner_url=$7,
+                  sections=$8::jsonb, button_label=$9, button_emoji=$10, link_buttons=$11::jsonb,
+                  modal_title=$12, field1_label=$13, field1_placeholder=$14, field1_required=$15,
+                  field2_label=$16, field2_placeholder=$17, field2_required=$18, topics=$19::jsonb,
+                  welcome_title=$20, welcome_description=$21, category_id=$22
+            WHERE id=$1
+        RETURNING *`,
+          [
+            d.id,
+            d.name.trim(),
+            d.panel_type,
+            d.target_channel_id?.trim() || null,
+            d.accent_color,
+            d.title.trim(),
+            d.banner_url?.trim() || null,
+            JSON.stringify(d.sections),
+            d.button_label.trim(),
+            d.button_emoji.trim(),
+            JSON.stringify(d.link_buttons),
+            d.modal_title.trim(),
+            d.field1_label.trim(),
+            d.field1_placeholder?.trim() || null,
+            d.field1_required,
+            d.field2_label.trim(),
+            d.field2_placeholder?.trim() || null,
+            d.field2_required,
+            JSON.stringify(d.topics),
+            d.welcome_title.trim(),
+            d.welcome_description.trim(),
+            d.category_id?.trim() || null,
+          ]
+        );
+        return J({ panel: rows[0] });
+      }
+
+      const { rows } = await pool.query(
+        `INSERT INTO discord_ticket_panels (
+          name, panel_type, target_channel_id, accent_color, title, banner_url,
+          sections, button_label, button_emoji, link_buttons,
+          modal_title, field1_label, field1_placeholder, field1_required,
+          field2_label, field2_placeholder, field2_required, topics,
+          welcome_title, welcome_description, category_id
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19,$20,$21)
+        RETURNING *`,
+        [
+          d.name.trim(),
+          d.panel_type,
+          d.target_channel_id?.trim() || null,
+          d.accent_color,
+          d.title.trim(),
+          d.banner_url?.trim() || null,
+          JSON.stringify(d.sections),
+          d.button_label.trim(),
+          d.button_emoji.trim(),
+          JSON.stringify(d.link_buttons),
+          d.modal_title.trim(),
+          d.field1_label.trim(),
+          d.field1_placeholder?.trim() || null,
+          d.field1_required,
+          d.field2_label.trim(),
+          d.field2_placeholder?.trim() || null,
+          d.field2_required,
+          JSON.stringify(d.topics),
+          d.welcome_title.trim(),
+          d.welcome_description.trim(),
+          d.category_id?.trim() || null,
+        ]
+      );
+      return J({ panel: rows[0] }, 201);
+    }
+
+    case "POST discord-tickets/panels/delete": {
+      await ensureDiscordTicketsSchema();
+      const { id } = z.object({ id: uuid }).parse(body);
+      await pool.query(`DELETE FROM discord_ticket_panels WHERE id = $1`, [id]);
+      return J({ ok: true });
+    }
+
+    case "POST discord-tickets/panels/send": {
+      const cfg = await getDiscordTicketConfig();
+      if (!cfg.resolvedBotToken) {
+        return J({ error: "Save your Discord Bot Token in Bot Setup first." }, 400);
+      }
+      const d = z
+        .object({
+          panelId: uuid,
+          channelId: z.string().min(5).max(40),
+        })
+        .parse(body);
+
+      const { rows } = await pool.query(`SELECT * FROM discord_ticket_panels WHERE id = $1 LIMIT 1`, [d.panelId]);
+      const panel = rows[0] as DiscordTicketPanel | undefined;
+      if (!panel) return J({ error: "Ticket panel not found." }, 404);
+
+      const origin = getRequestOrigin(req);
+      let payload;
+      try {
+        payload = buildTicketPanelPayload(panel, origin);
+      } catch (err) {
+        return J({ error: (err as Error).message }, 400);
+      }
+
+      try {
+        const sent = await discordRest<{ id: string }>(
+          cfg.resolvedBotToken,
+          `/channels/${d.channelId.trim()}/messages`,
+          { method: "POST", body: payload }
+        );
+        await pool.query(
+          `UPDATE discord_ticket_panels SET target_channel_id = $2, sent_message_id = $3 WHERE id = $1`,
+          [panel.id, d.channelId.trim(), sent.id]
+        );
+        return J({ ok: true, messageId: sent.id });
+      } catch (err) {
+        return J({ error: `Discord failed to send panel: ${(err as Error).message}` }, 400);
+      }
+    }
+
+    case "POST discord-tickets/tickets/close": {
+      const cfg = await getDiscordTicketConfig();
+      const { id } = z.object({ id: uuid }).parse(body);
+      const { rows } = await pool.query(
+        `UPDATE discord_tickets
+            SET status = 'closed', closed_by_name = $2, closed_at = now()
+          WHERE id = $1 AND status = 'open'
+      RETURNING *`,
+        [id, admin.email]
+      );
+      const ticket = rows[0];
+      if (!ticket) return J({ error: "Ticket not found or already closed." }, 404);
+
+      if (cfg.resolvedBotToken) {
+        const numStr = String(ticket.ticket_number).padStart(4, "0");
+        const msgs = await fetchAllChannelMessages(cfg.resolvedBotToken, ticket.channel_id).catch(() => []);
+        const html = renderTranscriptHtml({
+          ticketNumber: ticket.ticket_number,
+          panelName: ticket.panel_type === "purchase" ? "Purchase Products" : "Support",
+          creatorUsername: ticket.creator_username,
+          topic: ticket.topic,
+          messages: msgs,
+        });
+        await pool.query(`UPDATE discord_tickets SET transcript_html = $2, message_count = $3 WHERE id = $1`, [
+          ticket.id,
+          html,
+          msgs.length,
+        ]);
+        const filename = `transcript-${ticket.panel_type === "purchase" ? "buy" : "ticket"}-${numStr}.html`;
+        if (cfg.log_channel_id) {
+          await sendDiscordFileMessage(
+            cfg.resolvedBotToken,
+            cfg.log_channel_id,
+            {
+              embeds: [
+                {
+                  title: `📕 Ticket Closed from Admin Panel — #${numStr}`,
+                  color: 0xef4444,
+                  fields: [
+                    { name: "Customer", value: `<@${ticket.creator_discord_id}>`, inline: true },
+                    { name: "Closed By", value: admin.email, inline: true },
+                    { name: "Messages", value: String(msgs.length), inline: true },
+                  ],
+                  timestamp: new Date().toISOString(),
+                },
+              ],
+            },
+            { name: filename, content: html }
+          ).catch(() => null);
+        }
+        await discordRest(cfg.resolvedBotToken, `/channels/${ticket.channel_id}`, { method: "DELETE" }).catch(() => null);
+      }
+
       return J({ ok: true });
     }
   }

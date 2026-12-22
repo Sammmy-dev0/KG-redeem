@@ -115,10 +115,15 @@ export default function DiscordPosterPanel({ api, uploadImage, inp, card, btn, g
   const [posts, setPosts] = useState<PostLog[]>([]);
   const [products, setProducts] = useState<any[]>([]);
 
-  // Webhook targeting
+  // Webhook targeting + Bot interactive mode
+  const [sendMode, setSendMode] = useState<"webhook" | "bot">("webhook");
   const [selectedPresetId, setSelectedPresetId] = useState("");
   const [webhookUrl, setWebhookUrl] = useState("");
   const [channelLabel, setChannelLabel] = useState("");
+  const [botChannelId, setBotChannelId] = useState("");
+  const [botChannels, setBotChannels] = useState<Array<{ id: string; name: string }>>([]);
+  const [ticketPanels, setTicketPanels] = useState<Array<{ id: string; name: string; panel_type: string }>>([]);
+  const [interactiveTicketPanelId, setInteractiveTicketPanelId] = useState("");
 
   // Embed form state
   const [senderName, setSenderName] = useState("Kami Games Keys");
@@ -136,10 +141,24 @@ export default function DiscordPosterPanel({ api, uploadImage, inp, card, btn, g
 
   const loadAll = useCallback(async () => {
     try {
-      const [posterData, prodData] = await Promise.all([api("discord-poster"), api("products")]);
+      const [posterData, prodData, tktData] = await Promise.all([
+        api("discord-poster"),
+        api("products"),
+        api("discord-tickets").catch(() => ({ panels: [] })),
+      ]);
       setPresets(posterData.presets ?? []);
       setPosts(posterData.posts ?? []);
       setProducts(prodData.products ?? []);
+      const pList = (tktData?.panels ?? []) as Array<{ id: string; name: string; panel_type: string }>;
+      setTicketPanels(pList);
+      if (pList.length > 0) {
+        const purchasePanel = pList.find((p) => p.panel_type === "purchase") || pList[0];
+        setInteractiveTicketPanelId((prev) => prev || purchasePanel.id);
+      }
+      if (tktData?.config?.has_bot_token) {
+        const gInfo = await api("discord-tickets/guild-info", {}).catch(() => null);
+        if (gInfo?.textChannels) setBotChannels(gInfo.textChannels);
+      }
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -239,8 +258,11 @@ export default function DiscordPosterPanel({ api, uploadImage, inp, card, btn, g
     setErr("");
     try {
       await api("discord-poster/send", {
-        presetId: selectedPresetId || null,
-        webhookUrl: selectedPresetId ? null : webhookUrl,
+        sendMode,
+        presetId: sendMode === "webhook" ? selectedPresetId || null : null,
+        webhookUrl: sendMode === "webhook" && !selectedPresetId ? webhookUrl : null,
+        botChannelId: sendMode === "bot" ? botChannelId || null : null,
+        interactiveTicketPanelId: sendMode === "bot" && interactiveTicketPanelId ? interactiveTicketPanelId : null,
         senderName,
         title,
         color,
@@ -250,7 +272,11 @@ export default function DiscordPosterPanel({ api, uploadImage, inp, card, btn, g
         buttons,
       });
       await loadAll();
-      okFlash("Posted product showcase message to Discord with link buttons!");
+      okFlash(
+        sendMode === "bot" && interactiveTicketPanelId
+          ? "Posted product card via Ticket Bot with interactive Open Ticket button!"
+          : "Posted product showcase message to Discord with link buttons!"
+      );
     } catch (e) {
       errFlash(e);
     } finally {
@@ -322,35 +348,83 @@ export default function DiscordPosterPanel({ api, uploadImage, inp, card, btn, g
       <div className="grid gap-6 xl:grid-cols-12">
         {/* LEFT COLUMN: Builder Form */}
         <div className={`${card} space-y-5 xl:col-span-7`}>
-          {/* Channel Webhook Selector + Product Preset */}
+          {/* Delivery Mode + Channel Selector + Product Preset */}
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#ecedec] bg-[#fafafa] p-2">
+            <button
+              type="button"
+              onClick={() => setSendMode("webhook")}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                sendMode === "webhook" ? "bg-[#151717] text-white" : "text-[#6b7280] hover:text-[#151717]"
+              }`}
+            >
+              Send via Webhook (Fixed KG Avatar + Link Buttons)
+            </button>
+            <button
+              type="button"
+              onClick={() => setSendMode("bot")}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                sendMode === "bot" ? "bg-[#5865F2] text-white" : "text-[#6b7280] hover:text-[#151717]"
+              }`}
+            >
+              🎫 Send via Ticket Bot (Interactive Purchase Ticket Button)
+            </button>
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-[#151717]">Target Discord Channel Webhook</span>
-              <div className="flex gap-1.5">
-                <select
-                  value={selectedPresetId}
-                  onChange={(e) => setSelectedPresetId(e.target.value)}
-                  className={`${inp} min-w-0 flex-1`}
-                >
-                  <option value="">Paste custom webhook URL below</option>
-                  {presets.map((pr) => (
-                    <option key={pr.id} value={pr.id}>
-                      {pr.label} ({pr.webhook_masked.slice(-14)})
-                    </option>
-                  ))}
-                </select>
-                {selectedPresetId && (
-                  <button
-                    type="button"
-                    onClick={() => deletePreset(selectedPresetId)}
-                    title="Delete saved webhook"
-                    className="rounded-[10px] border border-red-200 bg-red-50 px-2.5 text-red-600 hover:bg-red-100"
+            {sendMode === "webhook" ? (
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-[#151717]">Target Discord Channel Webhook</span>
+                <div className="flex gap-1.5">
+                  <select
+                    value={selectedPresetId}
+                    onChange={(e) => setSelectedPresetId(e.target.value)}
+                    className={`${inp} min-w-0 flex-1`}
                   >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                    <option value="">Paste custom webhook URL below</option>
+                    {presets.map((pr) => (
+                      <option key={pr.id} value={pr.id}>
+                        {pr.label} ({pr.webhook_masked.slice(-14)})
+                      </option>
+                    ))}
+                  </select>
+                  {selectedPresetId && (
+                    <button
+                      type="button"
+                      onClick={() => deletePreset(selectedPresetId)}
+                      title="Delete saved webhook"
+                      className="rounded-[10px] border border-red-200 bg-red-50 px-2.5 text-red-600 hover:bg-red-100"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </label>
+            ) : (
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-[#151717]">Target Discord Channel (via Bot)</span>
+                {botChannels.length > 0 ? (
+                  <select
+                    value={botChannelId}
+                    onChange={(e) => setBotChannelId(e.target.value)}
+                    className={`${inp} w-full`}
+                  >
+                    <option value="">Select Discord channel…</option>
+                    {botChannels.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        #{c.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    value={botChannelId}
+                    onChange={(e) => setBotChannelId(e.target.value)}
+                    placeholder="Channel ID (configure Bot Token in Discord Tickets)"
+                    className={`${inp} w-full font-mono text-xs`}
+                  />
                 )}
-              </div>
-            </label>
+              </label>
+            )}
 
             <label className="block">
               <span className="mb-1 block text-xs font-semibold text-[#151717]">Auto-Fill From Product</span>
@@ -371,7 +445,28 @@ export default function DiscordPosterPanel({ api, uploadImage, inp, card, btn, g
             </label>
           </div>
 
-          {!selectedPresetId && (
+          {sendMode === "bot" && (
+            <label className="block rounded-xl border border-indigo-200 bg-indigo-50 p-3">
+              <span className="mb-1 block text-xs font-semibold text-indigo-950">
+                🎫 Interactive Open Ticket Button (Opens Modal on Click!)
+              </span>
+              <select
+                value={interactiveTicketPanelId}
+                onChange={(e) => setInteractiveTicketPanelId(e.target.value)}
+                className={`${inp} w-full bg-white text-xs`}
+              >
+                <option value="">None (only use link buttons below)</option>
+                {ticketPanels.map((tp) => (
+                  <option key={tp.id} value={tp.id}>
+                    {tp.panel_type === "purchase" ? "🛒 " : "🎟️ "}
+                    {tp.name} (Opens modal & creates private channel)
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {sendMode === "webhook" && !selectedPresetId && (
             <div className="grid gap-3 rounded-xl border border-[#ecedec] bg-[#fafafa] p-3.5 sm:grid-cols-3">
               <label className="block sm:col-span-2">
                 <span className="mb-1 block text-xs font-semibold text-[#6b7280]">
@@ -636,8 +731,15 @@ export default function DiscordPosterPanel({ api, uploadImage, inp, card, btn, g
                     )}
                   </div>
 
-                  {buttons.some((b) => b.label.trim() && b.url.trim()) && (
+                  {(buttons.some((b) => b.label.trim() && b.url.trim()) ||
+                    (sendMode === "bot" && interactiveTicketPanelId)) && (
                     <div className="flex flex-wrap gap-2 pt-0.5">
+                      {sendMode === "bot" && interactiveTicketPanelId && (
+                        <span className="inline-flex items-center gap-1.5 rounded-[3px] bg-[#5865F2] px-3.5 py-1.5 text-xs font-medium text-white">
+                          <span>🎫</span>
+                          <span>Open a ticket</span>
+                        </span>
+                      )}
                       {buttons
                         .filter((b) => b.label.trim() && b.url.trim())
                         .map((b, i) => (
