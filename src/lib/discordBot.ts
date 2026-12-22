@@ -205,10 +205,30 @@ export function ensureDiscordTicketsSchema() {
         )
       `);
 
+      await pool.query(`ALTER TABLE discord_ticket_config ADD COLUMN IF NOT EXISTS linked_default_panels boolean NOT NULL DEFAULT false`);
       await pool.query(`ALTER TABLE discord_ticket_panels ADD COLUMN IF NOT EXISTS target_webhook_masked text`);
       await pool.query(`ALTER TABLE discord_ticket_panels ADD COLUMN IF NOT EXISTS sender_name text NOT NULL DEFAULT 'Kami Games Keys'`);
       await pool.query(`ALTER TABLE discord_ticket_panels ADD COLUMN IF NOT EXISTS button_style integer NOT NULL DEFAULT 1`);
       await pool.query(`ALTER TABLE discord_ticket_panels ADD COLUMN IF NOT EXISTS extra_buttons jsonb NOT NULL DEFAULT '[]'::jsonb`);
+
+      // One-time upgrade: if Support & Purchase panels were seeded before extra_buttons existed, link Purchase onto Support panel once
+      await pool.query(`
+        UPDATE discord_ticket_panels AS sup
+           SET extra_buttons = jsonb_build_array(
+                 jsonb_build_object(
+                   'panel_id', pur.id::text,
+                   'label', 'Purchase Products',
+                   'emoji', '🛒',
+                   'style', 3
+                 )
+               )
+          FROM discord_ticket_panels AS pur
+         WHERE sup.name = 'KG Keys Support'
+           AND pur.panel_type = 'purchase'
+           AND sup.extra_buttons = '[]'::jsonb
+           AND COALESCE((SELECT linked_default_panels FROM discord_ticket_config WHERE id = 1), false) = false
+      `);
+      await pool.query(`UPDATE discord_ticket_config SET linked_default_panels = true WHERE id = 1`);
 
       const appId = process.env.DISCORD_CLIENT_ID?.trim() || "1583802496714014813";
       const guildId = process.env.DISCORD_GUILD_ID?.trim() || "1384473347701604402";

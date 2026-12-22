@@ -808,6 +808,84 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                 </div>
               </div>
 
+              {/* Website / Custom Site URL Link Buttons */}
+              <div className="space-y-2.5 rounded-xl border border-[#ecedec] bg-[#fafafa] p-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[#151717]">
+                    Site URL & Link Buttons (up to 4)
+                  </span>
+                  {draft.link_buttons.length < 4 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft({
+                          ...draft,
+                          link_buttons: [
+                            ...draft.link_buttons,
+                            { emoji: "🌐", label: "Visit Website", url: "https://kg-redeem.vercel.app" },
+                          ],
+                        })
+                      }
+                      className="text-xs font-semibold text-[#2d79f3] hover:underline"
+                    >
+                      + Add Site URL Button
+                    </button>
+                  )}
+                </div>
+                {draft.link_buttons.length === 0 ? (
+                  <p className="text-[11px] text-[#6b7280]">No site link buttons added yet.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {draft.link_buttons.map((lb, idx) => (
+                      <div key={idx} className="grid grid-cols-12 items-center gap-1.5 rounded-lg border border-[#ecedec] bg-white p-2">
+                        <input
+                          value={lb.emoji || ""}
+                          onChange={(e) => {
+                            const next = [...draft.link_buttons];
+                            next[idx] = { ...next[idx], emoji: e.target.value };
+                            setDraft({ ...draft, link_buttons: next });
+                          }}
+                          placeholder="🌐"
+                          className="col-span-2 h-8 rounded border border-[#ecedec] text-center text-xs"
+                        />
+                        <input
+                          value={lb.label}
+                          onChange={(e) => {
+                            const next = [...draft.link_buttons];
+                            next[idx] = { ...next[idx], label: e.target.value };
+                            setDraft({ ...draft, link_buttons: next });
+                          }}
+                          placeholder="Button Text (e.g. Site)"
+                          className="col-span-4 h-8 rounded border border-[#ecedec] px-2 text-xs font-semibold"
+                        />
+                        <input
+                          value={lb.url}
+                          onChange={(e) => {
+                            const next = [...draft.link_buttons];
+                            next[idx] = { ...next[idx], url: e.target.value };
+                            setDraft({ ...draft, link_buttons: next });
+                          }}
+                          placeholder="https://yoursite.com"
+                          className="col-span-5 h-8 rounded border border-[#ecedec] px-2 font-mono text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraft({
+                              ...draft,
+                              link_buttons: draft.link_buttons.filter((_, i) => i !== idx),
+                            })
+                          }
+                          className="col-span-1 h-8 rounded bg-red-50 text-xs font-bold text-red-600"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {/* Sections Editor */}
               <div className="space-y-2 rounded-xl border border-[#ecedec] bg-[#fafafa] p-3.5">
                 <div className="flex items-center justify-between">
@@ -1094,7 +1172,8 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                           </span>
                           {draft.link_buttons.map((b, i) => (
                             <span key={i} className="inline-flex items-center gap-1 rounded bg-[#35373e] px-3 py-1.5 text-xs text-white">
-                              {b.label} ↗
+                              {b.emoji && <span>{b.emoji}</span>}
+                              <span>{b.label}</span> ↗
                             </span>
                           ))}
                         </div>
