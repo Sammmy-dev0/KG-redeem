@@ -66,6 +66,7 @@ import {
   renderTranscriptHtml,
   saveBotCredentials,
   sendDiscordFileMessage,
+  sendInteractiveViaWebhookUrl,
   type DiscordTicketPanel,
 } from "@/lib/discordBot";
 import {
@@ -2067,8 +2068,25 @@ async function route(method: string, path: string, req: Request, body: Record<st
         }
 
         try {
-          const sent = await postDiscordPosterWebhook(targetWebhook, payload);
-          messageId = sent.messageId;
+          if (d.interactiveTicketPanelId) {
+            const cfg = await getDiscordTicketConfig();
+            const res = await sendInteractiveViaWebhookUrl({
+              webhookUrl: targetWebhook,
+              senderName: d.senderName,
+              origin,
+              payload: {
+                embeds: payload.embeds,
+                ...(payload.components ? { components: payload.components } : {}),
+              },
+              hasInteractiveButtons: true,
+              botToken: cfg.resolvedBotToken,
+              applicationId: cfg.application_id,
+            });
+            messageId = res.messageId;
+          } else {
+            const sent = await postDiscordPosterWebhook(targetWebhook, payload);
+            messageId = sent.messageId;
+          }
         } catch (err) {
           return J({ error: `Discord rejected post: ${(err as Error).message}` }, 400);
         }
@@ -2102,8 +2120,9 @@ async function route(method: string, path: string, req: Request, body: Record<st
     }
 
     case "GET discord-tickets": {
+      await ensureDiscordPosterSchema();
       const cfg = await getDiscordTicketConfig();
-      const [{ rows: panels }, { rows: tickets }] = await Promise.all([
+      const [{ rows: panels }, { rows: tickets }, { rows: webhookPresets }] = await Promise.all([
         pool.query(`SELECT * FROM discord_ticket_panels ORDER BY created_at ASC`),
         pool.query(
           `SELECT id, ticket_number, panel_id, panel_type, guild_id, channel_id, creator_discord_id,
@@ -2115,6 +2134,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
             ORDER BY ticket_number DESC
             LIMIT 100`
         ),
+        pool.query(`SELECT id, label, webhook_masked, created_at FROM discord_webhook_presets ORDER BY created_at DESC`),
       ]);
       return J({
         config: {
@@ -2135,6 +2155,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
         },
         panels,
         tickets,
+        webhookPresets,
       });
     }
 
@@ -2235,6 +2256,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
           name: z.string().min(1).max(80),
           panel_type: z.enum(["support", "purchase"]).default("support"),
           target_channel_id: z.string().max(40).nullish(),
+          sender_name: z.string().min(1).max(80).default("Kami Games Keys"),
           accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#6c5ce7"),
           title: z.string().max(256).default(""),
           banner_url: z.string().max(1000).nullish(),
@@ -2242,8 +2264,20 @@ async function route(method: string, path: string, req: Request, body: Record<st
             .array(z.object({ text: z.string().max(4000), dividerAfter: z.boolean().default(false) }))
             .max(10)
             .default([]),
-          button_label: z.string().min(1).max(80).default("Open a ticket"),
+          button_label: z.string().min(1).max(80).default("Support"),
           button_emoji: z.string().max(64).default("🎟️"),
+          button_style: z.number().int().min(1).max(4).default(1),
+          extra_buttons: z
+            .array(
+              z.object({
+                panel_id: uuid,
+                label: z.string().min(1).max(80),
+                emoji: z.string().max(64).optional(),
+                style: z.number().int().min(1).max(4).default(3),
+              })
+            )
+            .max(3)
+            .default([]),
           link_buttons: z
             .array(z.object({ emoji: z.string().max(64).optional(), label: z.string().max(80), url: z.string().max(500) }))
             .max(4)
@@ -2275,11 +2309,11 @@ async function route(method: string, path: string, req: Request, body: Record<st
       if (d.id) {
         const { rows } = await pool.query(
           `UPDATE discord_ticket_panels
-              SET name=$2, panel_type=$3, target_channel_id=$4, accent_color=$5, title=$6, banner_url=$7,
-                  sections=$8::jsonb, button_label=$9, button_emoji=$10, link_buttons=$11::jsonb,
-                  modal_title=$12, field1_label=$13, field1_placeholder=$14, field1_required=$15,
-                  field2_label=$16, field2_placeholder=$17, field2_required=$18, topics=$19::jsonb,
-                  welcome_title=$20, welcome_description=$21, category_id=$22
+              SET name=$2, panel_type=$3, target_channel_id=$4, sender_name=$5, accent_color=$6, title=$7, banner_url=$8,
+                  sections=$9::jsonb, button_label=$10, button_emoji=$11, button_style=$12, extra_buttons=$13::jsonb,
+                  link_buttons=$14::jsonb, modal_title=$15, field1_label=$16, field1_placeholder=$17, field1_required=$18,
+                  field2_label=$19, field2_placeholder=$20, field2_required=$21, topics=$22::jsonb,
+                  welcome_title=$23, welcome_description=$24, category_id=$25
             WHERE id=$1
         RETURNING *`,
           [
@@ -2287,12 +2321,15 @@ async function route(method: string, path: string, req: Request, body: Record<st
             d.name.trim(),
             d.panel_type,
             d.target_channel_id?.trim() || null,
+            d.sender_name.trim(),
             d.accent_color,
             d.title.trim(),
             d.banner_url?.trim() || null,
             JSON.stringify(d.sections),
             d.button_label.trim(),
             d.button_emoji.trim(),
+            d.button_style,
+            JSON.stringify(d.extra_buttons),
             JSON.stringify(d.link_buttons),
             d.modal_title.trim(),
             d.field1_label.trim(),
@@ -2312,23 +2349,26 @@ async function route(method: string, path: string, req: Request, body: Record<st
 
       const { rows } = await pool.query(
         `INSERT INTO discord_ticket_panels (
-          name, panel_type, target_channel_id, accent_color, title, banner_url,
-          sections, button_label, button_emoji, link_buttons,
+          name, panel_type, target_channel_id, sender_name, accent_color, title, banner_url,
+          sections, button_label, button_emoji, button_style, extra_buttons, link_buttons,
           modal_title, field1_label, field1_placeholder, field1_required,
           field2_label, field2_placeholder, field2_required, topics,
           welcome_title, welcome_description, category_id
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19,$20,$21)
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12::jsonb,$13::jsonb,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22,$23,$24)
         RETURNING *`,
         [
           d.name.trim(),
           d.panel_type,
           d.target_channel_id?.trim() || null,
+          d.sender_name.trim(),
           d.accent_color,
           d.title.trim(),
           d.banner_url?.trim() || null,
           JSON.stringify(d.sections),
           d.button_label.trim(),
           d.button_emoji.trim(),
+          d.button_style,
+          JSON.stringify(d.extra_buttons),
           JSON.stringify(d.link_buttons),
           d.modal_title.trim(),
           d.field1_label.trim(),
@@ -2355,13 +2395,12 @@ async function route(method: string, path: string, req: Request, body: Record<st
 
     case "POST discord-tickets/panels/send": {
       const cfg = await getDiscordTicketConfig();
-      if (!cfg.resolvedBotToken) {
-        return J({ error: "Save your Discord Bot Token in Bot Setup first." }, 400);
-      }
       const d = z
         .object({
           panelId: uuid,
-          channelId: z.string().min(5).max(40),
+          presetId: uuid.nullish(),
+          webhookUrl: z.string().max(500).nullish(),
+          channelId: z.string().max(40).nullish(),
         })
         .parse(body);
 
@@ -2377,17 +2416,57 @@ async function route(method: string, path: string, req: Request, body: Record<st
         return J({ error: (err as Error).message }, 400);
       }
 
-      try {
-        const sent = await discordRest<{ id: string }>(
-          cfg.resolvedBotToken,
-          `/channels/${d.channelId.trim()}/messages`,
-          { method: "POST", body: payload }
+      let targetWebhook = (d.webhookUrl ?? "").trim();
+      if (d.presetId) {
+        const { rows: pr } = await pool.query(
+          `SELECT webhook_enc FROM discord_webhook_presets WHERE id = $1 LIMIT 1`,
+          [d.presetId]
         );
+        if (!pr[0]) return J({ error: "Saved webhook preset not found." }, 404);
+        targetWebhook = decrypt(pr[0].webhook_enc).trim();
+      }
+
+      if (targetWebhook) {
+        if (!isValidDiscordWebhookUrl(targetWebhook)) {
+          return J({ error: "Enter a valid Discord Webhook URL (https://discord.com/api/webhooks/...)." }, 400);
+        }
+        try {
+          const sent = await sendInteractiveViaWebhookUrl({
+            webhookUrl: targetWebhook,
+            senderName: panel.sender_name || "Kami Games Keys",
+            origin,
+            payload,
+            hasInteractiveButtons: true,
+            botToken: cfg.resolvedBotToken,
+            applicationId: cfg.application_id,
+          });
+          await pool.query(
+            `UPDATE discord_ticket_panels SET target_channel_id = COALESCE($2, target_channel_id), target_webhook_masked = $3, sent_message_id = $4 WHERE id = $1`,
+            [panel.id, sent.channelId, maskWebhookUrl(targetWebhook), sent.messageId]
+          );
+          return J({ ok: true, messageId: sent.messageId, channelId: sent.channelId });
+        } catch (err) {
+          return J({ error: (err as Error).message }, 400);
+        }
+      }
+
+      const chId = d.channelId?.trim();
+      if (!chId) {
+        return J({ error: "Select a saved Webhook preset or paste a Discord Webhook URL." }, 400);
+      }
+      if (!cfg.resolvedBotToken) {
+        return J({ error: "Save your Discord Bot Token in Bot Setup first." }, 400);
+      }
+      try {
+        const sent = await discordRest<{ id: string }>(cfg.resolvedBotToken, `/channels/${chId}/messages`, {
+          method: "POST",
+          body: payload,
+        });
         await pool.query(
           `UPDATE discord_ticket_panels SET target_channel_id = $2, sent_message_id = $3 WHERE id = $1`,
-          [panel.id, d.channelId.trim(), sent.id]
+          [panel.id, chId, sent.id]
         );
-        return J({ ok: true, messageId: sent.id });
+        return J({ ok: true, messageId: sent.id, channelId: chId });
       } catch (err) {
         return J({ error: `Discord failed to send panel: ${(err as Error).message}` }, 400);
       }

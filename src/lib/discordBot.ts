@@ -1,7 +1,13 @@
 import { createPublicKey, verify as cryptoVerify } from "node:crypto";
 import { pool } from "./db";
 import { decrypt, encrypt } from "./crypto";
-import { hexToDiscordColor, parseButtonEmoji, resolveDiscordImageUrl, type PosterButtonInput } from "./discordPoster";
+import {
+  FIXED_DISCORD_AVATAR_PATH,
+  hexToDiscordColor,
+  parseButtonEmoji,
+  resolveDiscordImageUrl,
+  type PosterButtonInput,
+} from "./discordPoster";
 import { normalizePurchaseUrl } from "./products";
 
 const DISCORD_API = "https://discord.com/api/v10";
@@ -58,18 +64,29 @@ export type PanelTopic = {
   emoji?: string;
 };
 
+export type ExtraTicketButton = {
+  panel_id: string;
+  label: string;
+  emoji?: string;
+  style?: number;
+};
+
 export type DiscordTicketPanel = {
   id: string;
   name: string;
   panel_type: "support" | "purchase";
   target_channel_id: string | null;
+  target_webhook_masked?: string | null;
   sent_message_id: string | null;
+  sender_name?: string;
   accent_color: string;
   title: string;
   banner_url: string | null;
   sections: PanelSection[];
   button_label: string;
   button_emoji: string;
+  button_style?: number;
+  extra_buttons?: ExtraTicketButton[];
   link_buttons: PosterButtonInput[];
   modal_title: string;
   field1_label: string;
@@ -134,13 +151,17 @@ export function ensureDiscordTicketsSchema() {
           name text NOT NULL,
           panel_type text NOT NULL DEFAULT 'support',
           target_channel_id text,
+          target_webhook_masked text,
           sent_message_id text,
+          sender_name text NOT NULL DEFAULT 'Kami Games Keys',
           accent_color text NOT NULL DEFAULT '#6c5ce7',
           title text NOT NULL DEFAULT '',
           banner_url text,
           sections jsonb NOT NULL DEFAULT '[]'::jsonb,
-          button_label text NOT NULL DEFAULT 'Open a ticket',
+          button_label text NOT NULL DEFAULT 'Support',
           button_emoji text NOT NULL DEFAULT '🎟️',
+          button_style integer NOT NULL DEFAULT 1,
+          extra_buttons jsonb NOT NULL DEFAULT '[]'::jsonb,
           link_buttons jsonb NOT NULL DEFAULT '[]'::jsonb,
           modal_title text NOT NULL DEFAULT 'Open a ticket',
           field1_label text NOT NULL DEFAULT 'Order / Key / Product (optional)',
@@ -184,6 +205,11 @@ export function ensureDiscordTicketsSchema() {
         )
       `);
 
+      await pool.query(`ALTER TABLE discord_ticket_panels ADD COLUMN IF NOT EXISTS target_webhook_masked text`);
+      await pool.query(`ALTER TABLE discord_ticket_panels ADD COLUMN IF NOT EXISTS sender_name text NOT NULL DEFAULT 'Kami Games Keys'`);
+      await pool.query(`ALTER TABLE discord_ticket_panels ADD COLUMN IF NOT EXISTS button_style integer NOT NULL DEFAULT 1`);
+      await pool.query(`ALTER TABLE discord_ticket_panels ADD COLUMN IF NOT EXISTS extra_buttons jsonb NOT NULL DEFAULT '[]'::jsonb`);
+
       const appId = process.env.DISCORD_CLIENT_ID?.trim() || "1583802496714014813";
       const guildId = process.env.DISCORD_GUILD_ID?.trim() || "1384473347701604402";
       const pubKey = process.env.DISCORD_PUBLIC_KEY?.trim() || "";
@@ -196,17 +222,57 @@ export function ensureDiscordTicketsSchema() {
 
       const { rows: existingPanels } = await pool.query(`SELECT id FROM discord_ticket_panels LIMIT 1`);
       if (!existingPanels[0]) {
+        const purchaseSections: PanelSection[] = [
+          {
+            text: "- Instant Key & Account Delivery\n- Warranty Included on Every Product\n- Fast Support After Purchase\n\n### Payments we accept\n- Credit/Debit Card\n- Rewarble Visa Gift Card\n- Crypto: BTC, LTC, ETH, SOL, USDT, USDC",
+            dividerAfter: false,
+          },
+        ];
+
+        const {
+          rows: [purchasePanelRow],
+        } = await pool.query(
+          `INSERT INTO discord_ticket_panels (
+            name, panel_type, accent_color, title, sections, button_label, button_emoji, button_style,
+            link_buttons, modal_title, field1_label, field1_placeholder, field1_required,
+            field2_label, field2_placeholder, field2_required, topics,
+            welcome_title, welcome_description
+          ) VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19)
+          RETURNING id`,
+          [
+            "Purchase Products",
+            "purchase",
+            "#e50914",
+            "PURCHASE PRODUCTS",
+            JSON.stringify(purchaseSections),
+            "Purchase",
+            "🛒",
+            3,
+            JSON.stringify([]),
+            "Purchase Ticket Information",
+            "What do you wanna buy?",
+            "e.g. Spotify Lifetime key ($19.99) or Netflix Premium",
+            true,
+            "Payment method / quantity (optional)",
+            "e.g. Crypto USDT · 1x key",
+            false,
+            JSON.stringify([]),
+            "You opened Purchase Products ticket",
+            "Staff will be with you shortly please enter the details.",
+          ]
+        );
+
         const supportSections: PanelSection[] = [
           {
-            text: "### 🎟️ Need help with KG Keys?\nOpen a ticket and a private channel opens with you and the KG Keys team. Pick a topic, tell us what is going on, and we answer you there.",
+            text: "### 🎟️ Need help or want to buy from KG Keys?\nChoose **Purchase** to buy a key with our team, or **Support** to get help with an existing key or order.",
             dividerAfter: true,
           },
           {
-            text: "**Topics**\n❓ **General question:** How KG Keys works, before you start\n🔑 **Key redemption:** Activation keys, redeem steps, TV login\n💳 **Payments & orders:** Orders, missing keys, billing\n🔄 **Account replacement:** Warranty & daily replacements\n⚠️ **Bug report:** Something does not work as it should",
+            text: "**Ticket Options**\n🛒 **Purchase:** Buy Netflix, Spotify & product keys directly\n🔑 **Key redemption:** Activation keys, redeem steps, TV login\n🔄 **Account replacement:** Warranty & daily replacements\n💳 **Payments & orders:** Orders, missing keys, billing",
             dividerAfter: true,
           },
           {
-            text: "**Before you open one**\n- Bought something and lost your login? [View My Inventory](https://kg-redeem.vercel.app/dashboard/inventory).\n- Support & FAQ: [kg-redeem.vercel.app](https://kg-redeem.vercel.app).",
+            text: "**Before you open one**\n- Already bought a key? [View My Inventory](https://kg-redeem.vercel.app/dashboard/inventory).\n- Website & FAQ: [kg-redeem.vercel.app](https://kg-redeem.vercel.app).",
             dividerAfter: false,
           },
         ];
@@ -221,19 +287,28 @@ export function ensureDiscordTicketsSchema() {
 
         await pool.query(
           `INSERT INTO discord_ticket_panels (
-            name, panel_type, accent_color, title, sections, button_label, button_emoji,
-            link_buttons, modal_title, field1_label, field1_placeholder, field1_required,
+            name, panel_type, accent_color, title, sections, button_label, button_emoji, button_style,
+            extra_buttons, link_buttons, modal_title, field1_label, field1_placeholder, field1_required,
             field2_label, field2_placeholder, field2_required, topics,
             welcome_title, welcome_description
-          ) VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18)`,
+          ) VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19,$20)`,
           [
-            "KG Keys Support",
+            "KG Keys Main Panel (Purchase + Support)",
             "support",
             "#6c5ce7",
-            "KG Keys Support",
+            "KG Keys Ticket Panel",
             JSON.stringify(supportSections),
-            "Open a ticket",
+            "Support",
             "🎟️",
+            1,
+            JSON.stringify([
+              {
+                panel_id: purchasePanelRow.id,
+                label: "Purchase",
+                emoji: "🛒",
+                style: 3,
+              },
+            ]),
             JSON.stringify([{ emoji: "🌐", label: "kg-redeem.vercel.app", url: "https://kg-redeem.vercel.app" }]),
             "Open a ticket",
             "Order / Key / Product (optional)",
@@ -245,42 +320,6 @@ export function ensureDiscordTicketsSchema() {
             JSON.stringify(supportTopics),
             "Support Ticket Opened",
             "Staff will be with you shortly. Please share any screenshots or extra details here.",
-          ]
-        );
-
-        const purchaseSections: PanelSection[] = [
-          {
-            text: "- Instant Key & Account Delivery\n- Warranty Included on Every Product\n- Fast Support After Purchase\n\n### Payments we accept\n- Credit/Debit Card\n- Rewarble Visa Gift Card\n- Crypto: BTC, LTC, ETH, SOL, USDT, USDC",
-            dividerAfter: false,
-          },
-        ];
-
-        await pool.query(
-          `INSERT INTO discord_ticket_panels (
-            name, panel_type, accent_color, title, sections, button_label, button_emoji,
-            link_buttons, modal_title, field1_label, field1_placeholder, field1_required,
-            field2_label, field2_placeholder, field2_required, topics,
-            welcome_title, welcome_description
-          ) VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18)`,
-          [
-            "Purchase Products",
-            "purchase",
-            "#e50914",
-            "PURCHASE PRODUCTS",
-            JSON.stringify(purchaseSections),
-            "Open a ticket",
-            "🎫",
-            JSON.stringify([{ emoji: "🛒", label: "Purchase", url: "https://kg-redeem.vercel.app" }]),
-            "Purchase Ticket Information",
-            "What do you wanna buy?",
-            "e.g. Spotify Lifetime key ($19.99) or Netflix Premium",
-            true,
-            "Payment method / quantity (optional)",
-            "e.g. Crypto USDT · 1x key",
-            false,
-            JSON.stringify([]),
-            "You opened Purchase Products ticket",
-            "Staff will be with you shortly please enter the details.",
           ]
         );
       }
@@ -482,14 +521,30 @@ export function buildTicketPanelPayload(panel: DiscordTicketPanel, origin: strin
   const banner = resolveDiscordImageUrl(panel.banner_url, baseOrigin);
   const accent = hexToDiscordColor(panel.accent_color || "#6c5ce7");
   const openEmoji = parseButtonEmoji(panel.button_emoji || "🎟️");
+  const primaryStyle = [1, 2, 3, 4].includes(Number(panel.button_style)) ? Number(panel.button_style) : 1;
 
   const openBtn = {
     type: 2,
-    style: 1, // Primary Blurple
+    style: primaryStyle,
     custom_id: `kg_tkt:open:${panel.id}`,
     label: (panel.button_label || "Open a ticket").slice(0, 80),
     ...(openEmoji ? { emoji: openEmoji } : {}),
   };
+
+  const extraTicketBtns = (panel.extra_buttons ?? [])
+    .filter((b) => b.panel_id && b.label?.trim())
+    .slice(0, 3)
+    .map((b) => {
+      const emoji = parseButtonEmoji(b.emoji);
+      const st = [1, 2, 3, 4].includes(Number(b.style)) ? Number(b.style) : 3;
+      return {
+        type: 2,
+        style: st,
+        custom_id: `kg_tkt:open:${b.panel_id}`,
+        label: b.label.trim().slice(0, 80),
+        ...(emoji ? { emoji } : {}),
+      };
+    });
 
   const linkBtns = (panel.link_buttons ?? [])
     .filter((b) => b.label?.trim() && b.url?.trim())
@@ -507,6 +562,8 @@ export function buildTicketPanelPayload(panel: DiscordTicketPanel, origin: strin
         ...(emoji ? { emoji } : {}),
       };
     });
+
+  const allButtons = [...extraTicketBtns, openBtn, ...linkBtns].slice(0, 5);
 
   if (panel.panel_type === "support") {
     const innerComponents: unknown[] = [];
@@ -532,7 +589,7 @@ export function buildTicketPanelPayload(panel: DiscordTicketPanel, origin: strin
     }
     innerComponents.push({
       type: 1,
-      components: [openBtn, ...linkBtns],
+      components: allButtons,
     });
 
     return {
@@ -547,7 +604,7 @@ export function buildTicketPanelPayload(panel: DiscordTicketPanel, origin: strin
     };
   }
 
-  // Purchase Product Embed Panel
+  // Purchase / Embed Panel
   const combinedDesc = (panel.sections ?? [])
     .map((s) => s.text?.trim())
     .filter(Boolean)
@@ -557,7 +614,7 @@ export function buildTicketPanelPayload(panel: DiscordTicketPanel, origin: strin
     embeds: [
       {
         title: (panel.title || panel.name).slice(0, 256),
-        description: combinedDesc.slice(0, 4096) || "Click **Open a ticket** below to purchase.",
+        description: combinedDesc.slice(0, 4096) || "Click a button below to open a ticket.",
         color: accent,
         ...(banner ? { image: { url: banner } } : {}),
       },
@@ -565,10 +622,108 @@ export function buildTicketPanelPayload(panel: DiscordTicketPanel, origin: strin
     components: [
       {
         type: 1,
-        components: [openBtn, ...linkBtns],
+        components: allButtons,
       },
     ],
   };
+}
+
+/**
+ * Sends a message via a Discord Webhook URL while seamlessly supporting interactive custom_id buttons.
+ * If the supplied webhook is manually created (not app-owned) and interactive buttons are included,
+ * inspects the webhook's channel_id and auto-reuses/creates an application-owned webhook (via Bot Token)
+ * so both the KG Keys custom avatar/name AND working interactive buttons render in Discord.
+ */
+export async function sendInteractiveViaWebhookUrl(args: {
+  webhookUrl: string;
+  senderName?: string;
+  origin: string;
+  payload: Record<string, unknown>;
+  hasInteractiveButtons: boolean;
+  botToken?: string | null;
+  applicationId?: string | null;
+}): Promise<{ messageId: string | null; channelId: string | null }> {
+  const baseOrigin = args.origin.replace(/\/$/, "");
+  const avatarUrl = `${baseOrigin}${FIXED_DISCORD_AVATAR_PATH}`;
+  const webhookPayload = {
+    username: args.senderName?.trim().slice(0, 80) || "Kami Games Keys",
+    avatar_url: avatarUrl,
+    ...args.payload,
+  };
+
+  // Fetch webhook metadata first to discover channel_id & application_id
+  const whRes = await fetch(args.webhookUrl.trim(), { signal: AbortSignal.timeout(8000) });
+  if (!whRes.ok) {
+    throw new Error(`Invalid or expired Discord Webhook URL (HTTP ${whRes.status}).`);
+  }
+  const whInfo = (await whRes.json()) as {
+    id?: string;
+    token?: string;
+    channel_id?: string;
+    application_id?: string | null;
+  };
+  const channelId = whInfo.channel_id ?? null;
+
+  const postToWebhook = async (rawWhUrl: string) => {
+    const u = new URL(rawWhUrl);
+    u.searchParams.set("with_components", "true");
+    u.searchParams.set("wait", "true");
+    const r = await fetch(u.toString(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(webhookPayload),
+      signal: AbortSignal.timeout(8000),
+    });
+    const d = (await r.json().catch(() => null)) as { id?: string; message?: string } | null;
+    if (!r.ok) {
+      throw new Error(d?.message || `Discord webhook returned HTTP ${r.status}`);
+    }
+    return { messageId: d?.id ?? null, channelId };
+  };
+
+  if (!args.hasInteractiveButtons) {
+    return postToWebhook(args.webhookUrl.trim());
+  }
+
+  // Interactive custom_id buttons require an application-owned webhook or Bot Token
+  if (args.applicationId && whInfo.application_id === args.applicationId) {
+    return postToWebhook(args.webhookUrl.trim());
+  }
+
+  if (!args.botToken || !channelId) {
+    throw new Error(
+      "Interactive ticket buttons require your Bot Token saved in Discord Tickets → Bot Setup (so your KG Bot can handle clicks and create private channels)."
+    );
+  }
+
+  // Try creating or reusing an app-owned webhook in the target channel so custom avatar + username still apply!
+  try {
+    const chHooks = await discordRest<
+      Array<{ id: string; token?: string; application_id?: string | null; name?: string }>
+    >(args.botToken, `/channels/${channelId}/webhooks`);
+
+    let appHook = chHooks.find(
+      (h) => (!args.applicationId || h.application_id === args.applicationId) && Boolean(h.token)
+    );
+    if (!appHook) {
+      appHook = await discordRest<{ id: string; token?: string }>(
+        args.botToken,
+        `/channels/${channelId}/webhooks`,
+        { method: "POST", body: { name: "KG Keys Ticket Bot" } }
+      );
+    }
+    if (appHook?.id && appHook?.token) {
+      return await postToWebhook(`https://discord.com/api/v10/webhooks/${appHook.id}/${appHook.token}`);
+    }
+  } catch {
+    // Fallback cleanly to Bot message post if Bot doesn't have MANAGE_WEBHOOKS yet
+  }
+
+  const sent = await discordRest<{ id?: string }>(args.botToken, `/channels/${channelId}/messages`, {
+    method: "POST",
+    body: args.payload,
+  });
+  return { messageId: sent.id ?? null, channelId };
 }
 
 export function buildOpenTicketModal(panel: DiscordTicketPanel, productContext?: string) {

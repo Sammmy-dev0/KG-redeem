@@ -559,4 +559,59 @@ describe("discord ticket bot helpers", async () => {
     expect(html.indexOf("First hello")).toBeLessThan(html.indexOf("Second &lt;script&gt;xss()&lt;/script&gt;"));
     expect(html).not.toContain("<script>xss()");
   });
+
+  it("includes both Purchase and Support interactive buttons in a single panel payload", () => {
+    const combinedPayload = buildTicketPanelPayload(
+      {
+        id: "22222222-2222-2222-2222-222222222222",
+        name: "KG Keys Main Panel",
+        panel_type: "support",
+        target_channel_id: null,
+        sent_message_id: null,
+        accent_color: "#6c5ce7",
+        title: "KG Keys",
+        banner_url: null,
+        sections: [{ text: "### Need help or buying?", dividerAfter: false }],
+        button_label: "Support",
+        button_emoji: "🎟️",
+        button_style: 1,
+        extra_buttons: [
+          {
+            panel_id: "33333333-3333-3333-3333-333333333333",
+            label: "Purchase",
+            emoji: "🛒",
+            style: 3,
+          },
+        ],
+        link_buttons: [{ label: "Site", url: "https://kg-redeem.vercel.app" }],
+        modal_title: "Open a ticket",
+        field1_label: "Key",
+        field1_placeholder: null,
+        field1_required: false,
+        field2_label: "Details",
+        field2_placeholder: null,
+        field2_required: true,
+        topics: [],
+        welcome_title: "Ticket Opened",
+        welcome_description: "Wait here",
+        category_id: null,
+        created_at: "",
+      },
+      "https://kg-redeem.vercel.app"
+    );
+
+    const container = (combinedPayload as { components: Array<{ components: Array<{ type: number; components?: Array<{ custom_id?: string; label: string; style: number }> }> }> }).components[0];
+    const actionRow = container.components.find((c) => c.type === 1);
+    expect(actionRow?.components).toHaveLength(3);
+    expect(actionRow?.components?.[0]).toMatchObject({
+      label: "Purchase",
+      style: 3,
+      custom_id: "kg_tkt:open:33333333-3333-3333-3333-333333333333",
+    });
+    expect(actionRow?.components?.[1]).toMatchObject({
+      label: "Support",
+      style: 1,
+      custom_id: "kg_tkt:open:22222222-2222-2222-2222-222222222222",
+    });
+  });
 });

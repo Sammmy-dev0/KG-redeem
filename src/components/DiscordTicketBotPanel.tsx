@@ -28,19 +28,25 @@ type Props = {
 type SectionItem = { text: string; dividerAfter: boolean };
 type TopicItem = { value: string; label: string; description?: string; emoji?: string };
 type LinkBtn = { emoji?: string; label: string; url: string };
+type ExtraTicketBtn = { panel_id: string; label: string; emoji?: string; style: number };
+type WebhookPreset = { id: string; label: string; webhook_masked: string };
 
 type PanelRow = {
   id: string;
   name: string;
   panel_type: "support" | "purchase";
   target_channel_id: string | null;
+  target_webhook_masked?: string | null;
   sent_message_id: string | null;
+  sender_name?: string;
   accent_color: string;
   title: string;
   banner_url: string | null;
   sections: SectionItem[];
   button_label: string;
   button_emoji: string;
+  button_style?: number;
+  extra_buttons?: ExtraTicketBtn[];
   link_buttons: LinkBtn[];
   modal_title: string;
   field1_label: string;
@@ -79,6 +85,15 @@ type TicketRow = {
 type GuildChannel = { id: string; name: string; type: number };
 type GuildRole = { id: string; name: string; color: number };
 
+const BUTTON_STYLES: Array<{ value: number; label: string; cls: string }> = [
+  { value: 1, label: "Blurple", cls: "bg-[#5865F2] text-white" },
+  { value: 3, label: "Green", cls: "bg-[#248046] text-white" },
+  { value: 2, label: "Grey", cls: "bg-[#35373e] text-white" },
+  { value: 4, label: "Red", cls: "bg-[#da373c] text-white" },
+];
+
+const FIXED_AVATAR_URL = "/images/kg-discord-avatar.jpg";
+
 export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, ghost }: Props) {
   const [subTab, setSubTab] = useState<"panels" | "tickets" | "setup">("panels");
 
@@ -99,18 +114,23 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
   const [channelFormat, setChannelFormat] = useState("{prefix}-{number}-{username}");
   const [autoDmTranscript, setAutoDmTranscript] = useState(true);
 
-  // Guild fetched lists
+  // Guild fetched lists & webhook presets
   const [guildName, setGuildName] = useState("");
   const [categories, setCategories] = useState<GuildChannel[]>([]);
   const [textChannels, setTextChannels] = useState<GuildChannel[]>([]);
   const [roles, setRoles] = useState<GuildRole[]>([]);
+  const [webhookPresets, setWebhookPresets] = useState<WebhookPreset[]>([]);
+
+  // Delivery via Webhook URL
+  const [selectedPresetId, setSelectedPresetId] = useState("");
+  const [webhookUrl, setWebhookUrl] = useState("");
+  const [newPresetLabel, setNewPresetLabel] = useState("");
 
   // Panels & tickets
   const [panels, setPanels] = useState<PanelRow[]>([]);
   const [tickets, setTickets] = useState<TicketRow[]>([]);
   const [activePanelId, setActivePanelId] = useState<string>("");
   const [draft, setDraft] = useState<PanelRow | null>(null);
-  const [sendChannelId, setSendChannelId] = useState("");
   const [previewMode, setPreviewMode] = useState<"panel" | "modal" | "welcome">("panel");
 
   const [busy, setBusy] = useState(false);
@@ -151,14 +171,25 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
         setChannelFormat(c.channel_name_format || "{prefix}-{number}-{username}");
         setAutoDmTranscript(Boolean(c.auto_dm_transcript ?? true));
       }
-      const list = (d.panels ?? []) as PanelRow[];
+      setWebhookPresets(d.webhookPresets ?? []);
+      const list = ((d.panels ?? []) as PanelRow[]).map((p) => ({
+        ...p,
+        sender_name: p.sender_name || "Kami Games Keys",
+        button_style: p.button_style ?? 1,
+        extra_buttons: Array.isArray(p.extra_buttons) ? p.extra_buttons : [],
+        link_buttons: Array.isArray(p.link_buttons) ? p.link_buttons : [],
+        sections: Array.isArray(p.sections) ? p.sections : [],
+        topics: Array.isArray(p.topics) ? p.topics : [],
+      }));
       setPanels(list);
       setTickets(d.tickets ?? []);
       if (list.length > 0) {
         setActivePanelId((prev) => {
-          const picked = list.find((p) => p.id === prev) || list[0];
+          const picked =
+            list.find((p) => p.id === prev) ||
+            list.find((p) => (p.extra_buttons?.length ?? 0) > 0) ||
+            list[0];
           setDraft(picked);
-          setSendChannelId(picked.target_channel_id || "");
           return picked.id;
         });
       }
@@ -170,6 +201,26 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  async function saveWebhookPreset() {
+    if (!newPresetLabel.trim() || !webhookUrl.trim()) {
+      errFlash(new Error("Enter both a channel label (e.g. #support) and Webhook URL."));
+      return;
+    }
+    setBusy(true);
+    try {
+      const d = await api("discord-poster/presets", { label: newPresetLabel, webhookUrl });
+      setNewPresetLabel("");
+      setWebhookUrl("");
+      if (d.preset?.id) setSelectedPresetId(d.preset.id);
+      await loadAll();
+      okFlash(`Saved webhook preset "${d.preset?.label ?? "Channel"}".`);
+    } catch (e) {
+      errFlash(e);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function fetchGuildResources(targetGuildId?: string) {
     setBusy(true);
@@ -220,14 +271,21 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
     try {
       const saved = await api("discord-tickets/panels/save", {
         ...draft,
-        target_channel_id: sendChannelId || draft.target_channel_id || null,
+        sender_name: draft.sender_name || "Kami Games Keys",
+        button_style: draft.button_style ?? 1,
+        extra_buttons: draft.extra_buttons ?? [],
       });
       const savedPanel = saved.panel as PanelRow;
       if (andSend) {
-        const targetCh = (sendChannelId || savedPanel.target_channel_id || "").trim();
-        if (!targetCh) throw new Error("Choose or enter a Discord channel to post the panel.");
-        await api("discord-tickets/panels/send", { panelId: savedPanel.id, channelId: targetCh });
-        okFlash(`Saved & posted "${savedPanel.name}" panel to Discord!`);
+        if (!selectedPresetId && !webhookUrl.trim()) {
+          throw new Error("Select a saved Webhook preset or paste a Discord Webhook URL first.");
+        }
+        await api("discord-tickets/panels/send", {
+          panelId: savedPanel.id,
+          presetId: selectedPresetId || null,
+          webhookUrl: selectedPresetId ? null : webhookUrl.trim(),
+        });
+        okFlash(`Saved & posted "${savedPanel.name}" via Discord Webhook URL!`);
       } else {
         okFlash(`Saved panel "${savedPanel.name}".`);
       }
@@ -241,12 +299,12 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
   }
 
   async function createNewPanel(type: "purchase" | "support") {
-    const newDraft: PanelRow = {
-      id: "",
-      name: type === "purchase" ? "Purchase Products Panel" : "Support Panel",
+    const newDraft = {
+      id: null,
+      name: type === "purchase" ? "Purchase Products" : "Support Panel",
       panel_type: type,
       target_channel_id: null,
-      sent_message_id: null,
+      sender_name: "Kami Games Keys",
       accent_color: type === "purchase" ? "#e50914" : "#6c5ce7",
       title: type === "purchase" ? "PURCHASE PRODUCTS" : "KG Keys Support",
       banner_url: null,
@@ -259,8 +317,10 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
           dividerAfter: false,
         },
       ],
-      button_label: "Open a ticket",
-      button_emoji: type === "purchase" ? "🎫" : "🎟️",
+      button_label: type === "purchase" ? "Purchase" : "Support",
+      button_emoji: type === "purchase" ? "🛒" : "🎟️",
+      button_style: type === "purchase" ? 3 : 1,
+      extra_buttons: [],
       link_buttons: [{ emoji: "🌐", label: "kg-redeem.vercel.app", url: "https://kg-redeem.vercel.app" }],
       modal_title: type === "purchase" ? "Purchase Ticket Information" : "Open a ticket",
       field1_label: type === "purchase" ? "What do you wanna buy?" : "Order / Key / Product (optional)",
@@ -313,6 +373,9 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
   const openCount = tickets.filter((t) => t.status === "open").length;
   const closedCount = tickets.filter((t) => t.status === "closed").length;
 
+  const btnStyleClass = (style?: number) =>
+    BUTTON_STYLES.find((s) => s.value === Number(style))?.cls || "bg-[#5865F2] text-white";
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -323,7 +386,7 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
             Discord Ticket Bot
           </h1>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Interactive Support & Purchase ticket panels, private channels, Claim/Close/Member controls, Staff Logs & DM transcripts.
+            Send ONE combined Purchase + Support panel (or custom modals) via Discord Webhook URL, with private channels, Claim/Close, Member controls & transcripts.
           </p>
         </div>
 
@@ -395,7 +458,6 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                   onClick={() => {
                     setActivePanelId(p.id);
                     setDraft(p);
-                    setSendChannelId(p.target_channel_id || "");
                   }}
                   className={`rounded-[10px] px-3.5 py-2 text-xs font-semibold transition ${
                     activePanelId === p.id
@@ -405,6 +467,7 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                 >
                   {p.panel_type === "purchase" ? "🛒 " : "🎟️ "}
                   {p.name}
+                  {(p.extra_buttons?.length ?? 0) > 0 ? ` (+${p.extra_buttons!.length})` : ""}
                 </button>
               ))}
               <button
@@ -413,7 +476,7 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                 onClick={() => createNewPanel("purchase")}
                 className={`${ghost} inline-flex items-center gap-1 text-xs`}
               >
-                <Plus className="h-3.5 w-3.5" /> New Purchase Panel
+                <Plus className="h-3.5 w-3.5" /> New Purchase Config
               </button>
               <button
                 type="button"
@@ -435,7 +498,7 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                 onClick={() => savePanel(true)}
                 className="inline-flex h-[40px] items-center gap-1.5 rounded-[10px] bg-[#5865F2] px-4 text-xs font-semibold text-white hover:bg-[#4752C4] disabled:opacity-60"
               >
-                <Send className="h-3.5 w-3.5" /> Save & Send Panel to Discord
+                <Send className="h-3.5 w-3.5" /> Send via Webhook URL
               </button>
             </div>
           </div>
@@ -443,9 +506,58 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
           <div className="grid gap-6 xl:grid-cols-12">
             {/* LEFT: EDITOR */}
             <div className={`${card} space-y-4 xl:col-span-7`}>
-              <div className="grid gap-3 sm:grid-cols-3">
+              {/* Discord Webhook URL Delivery */}
+              <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/70 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-indigo-950">
+                    Target Discord Webhook URL (posts with KG Avatar + interactive Purchase/Support buttons)
+                  </span>
+                  {draft.target_webhook_masked && (
+                    <span className="font-mono text-[11px] text-indigo-700">Last sent: {draft.target_webhook_masked}</span>
+                  )}
+                </div>
+
+                <select
+                  value={selectedPresetId}
+                  onChange={(e) => setSelectedPresetId(e.target.value)}
+                  className={`${inp} w-full bg-white text-xs`}
+                >
+                  <option value="">Paste Discord Webhook URL below…</option>
+                  {webhookPresets.map((pr) => (
+                    <option key={pr.id} value={pr.id}>
+                      {pr.label} ({pr.webhook_masked.slice(-14)})
+                    </option>
+                  ))}
+                </select>
+
+                {!selectedPresetId && (
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <input
+                      type="url"
+                      value={webhookUrl}
+                      onChange={(e) => setWebhookUrl(e.target.value)}
+                      placeholder="https://discord.com/api/webhooks/..."
+                      className={`${inp} bg-white font-mono text-xs sm:col-span-2`}
+                    />
+                    <div className="flex gap-1.5">
+                      <input
+                        value={newPresetLabel}
+                        onChange={(e) => setNewPresetLabel(e.target.value)}
+                        placeholder="#tickets"
+                        className={`${inp} min-w-0 flex-1 bg-white text-xs`}
+                      />
+                      <button type="button" disabled={busy} onClick={saveWebhookPreset} className={ghost}>
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Panel Name, Sender, Layout, Color */}
+              <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block">
-                  <span className="mb-1 block text-xs font-semibold text-[#6b7280]">Panel Name</span>
+                  <span className="mb-1 block text-xs font-semibold text-[#6b7280]">Panel Name (in Admin)</span>
                   <input
                     value={draft.name}
                     onChange={(e) => setDraft({ ...draft, name: e.target.value })}
@@ -453,6 +565,20 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                   />
                 </label>
 
+                <div className="flex items-center gap-2.5 rounded-[10px] border-[1.5px] border-[#ecedec] bg-[#fafafa] px-3 py-1.5">
+                  <img src={FIXED_AVATAR_URL} alt="KG" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+                  <div className="min-w-0 flex-1">
+                    <span className="block text-[10px] font-semibold uppercase text-[#6b7280]">Fixed KG Avatar</span>
+                    <input
+                      value={draft.sender_name || "Kami Games Keys"}
+                      onChange={(e) => setDraft({ ...draft, sender_name: e.target.value })}
+                      className="w-full border-0 bg-transparent text-sm font-semibold text-[#151717] outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
                 <label className="block">
                   <span className="mb-1 block text-xs font-semibold text-[#6b7280]">Panel Layout Mode</span>
                   <select
@@ -460,8 +586,8 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                     onChange={(e) => setDraft({ ...draft, panel_type: e.target.value as "support" | "purchase" })}
                     className={`${inp} w-full`}
                   >
-                    <option value="purchase">🛒 Purchase Products Embed</option>
-                    <option value="support">🎟️ Support V2 Card (Top Banner + Dividers)</option>
+                    <option value="support">🎟️ V2 Card (Top Banner + Dividers)</option>
+                    <option value="purchase">🛒 Classic Product / Ticket Embed</option>
                   </select>
                 </label>
 
@@ -477,40 +603,10 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                     <span className="font-mono text-xs text-[#6b7280]">{draft.accent_color.toUpperCase()}</span>
                   </div>
                 </label>
-              </div>
-
-              {/* Target channel & category */}
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block">
-                  <span className="mb-1 block text-xs font-semibold text-[#6b7280]">
-                    Post Panel to Discord Channel
-                  </span>
-                  {textChannels.length > 0 ? (
-                    <select
-                      value={sendChannelId}
-                      onChange={(e) => setSendChannelId(e.target.value)}
-                      className={`${inp} w-full`}
-                    >
-                      <option value="">Select channel…</option>
-                      {textChannels.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          #{c.name} ({c.id})
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      value={sendChannelId}
-                      onChange={(e) => setSendChannelId(e.target.value)}
-                      placeholder="Channel ID (or fetch channels in Bot Setup)"
-                      className={`${inp} w-full font-mono text-xs`}
-                    />
-                  )}
-                </label>
 
                 <label className="block">
                   <span className="mb-1 block text-xs font-semibold text-[#6b7280]">
-                    Private Ticket Category (Optional Override)
+                    Private Ticket Category (Override)
                   </span>
                   {categories.length > 0 ? (
                     <select
@@ -518,7 +614,7 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                       onChange={(e) => setDraft({ ...draft, category_id: e.target.value || null })}
                       className={`${inp} w-full`}
                     >
-                      <option value="">Use default {draft.panel_type} category</option>
+                      <option value="">Default {draft.panel_type} category</option>
                       {categories.map((c) => (
                         <option key={c.id} value={c.id}>
                           📂 {c.name}
@@ -529,17 +625,17 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                     <input
                       value={draft.category_id || ""}
                       onChange={(e) => setDraft({ ...draft, category_id: e.target.value || null })}
-                      placeholder="Leave blank to use default category"
+                      placeholder="Use default category"
                       className={`${inp} w-full font-mono text-xs`}
                     />
                   )}
                 </label>
               </div>
 
-              {/* Panel Title & Banner */}
+              {/* Banner */}
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block">
-                  <span className="mb-1 block text-xs font-semibold text-[#6b7280]">Panel / Embed Title</span>
+                  <span className="mb-1 block text-xs font-semibold text-[#6b7280]">Embed Title</span>
                   <input
                     value={draft.title}
                     onChange={(e) => setDraft({ ...draft, title: e.target.value })}
@@ -547,9 +643,7 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                   />
                 </label>
                 <div className="space-y-1">
-                  <span className="block text-xs font-semibold text-[#6b7280]">
-                    {draft.panel_type === "support" ? "Top Banner Image" : "Embed Banner Image"}
-                  </span>
+                  <span className="block text-xs font-semibold text-[#6b7280]">Banner Image URL / Upload</span>
                   <div className="flex gap-1.5">
                     <input
                       value={draft.banner_url || ""}
@@ -584,6 +678,136 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                 </div>
               </div>
 
+              {/* MULTI-BUTTON EDITOR ON ONE CARD (Purchase + Support together!) */}
+              <div className="space-y-3 rounded-xl border border-[#ecedec] bg-[#fafafa] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#151717]">
+                    Interactive Ticket Buttons on This Card (e.g. Purchase + Support together)
+                  </span>
+                  {(draft.extra_buttons?.length ?? 0) < 3 && panels.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const other = panels.find((p) => p.id !== draft.id) || panels[0];
+                        setDraft({
+                          ...draft,
+                          extra_buttons: [
+                            ...(draft.extra_buttons ?? []),
+                            {
+                              panel_id: other.id,
+                              label: other.button_label || other.name,
+                              emoji: other.button_emoji || "🛒",
+                              style: other.panel_type === "purchase" ? 3 : 1,
+                            },
+                          ],
+                        });
+                      }}
+                      className="text-xs font-semibold text-[#2d79f3] hover:underline"
+                    >
+                      + Add Button on Same Panel
+                    </button>
+                  )}
+                </div>
+
+                {/* Extra Buttons (rendered first so Purchase + Support can sit cleanly in order) */}
+                {(draft.extra_buttons ?? []).map((eb, idx) => (
+                  <div key={idx} className="grid grid-cols-12 items-center gap-1.5 rounded-lg border border-[#ecedec] bg-white p-2">
+                    <input
+                      value={eb.emoji || ""}
+                      onChange={(e) => {
+                        const next = [...(draft.extra_buttons ?? [])];
+                        next[idx] = { ...next[idx], emoji: e.target.value };
+                        setDraft({ ...draft, extra_buttons: next });
+                      }}
+                      placeholder="🛒"
+                      className="col-span-2 h-8 rounded border border-[#ecedec] text-center text-xs"
+                    />
+                    <input
+                      value={eb.label}
+                      onChange={(e) => {
+                        const next = [...(draft.extra_buttons ?? [])];
+                        next[idx] = { ...next[idx], label: e.target.value };
+                        setDraft({ ...draft, extra_buttons: next });
+                      }}
+                      placeholder="Button label"
+                      className="col-span-3 h-8 rounded border border-[#ecedec] px-2 text-xs font-semibold"
+                    />
+                    <select
+                      value={eb.style}
+                      onChange={(e) => {
+                        const next = [...(draft.extra_buttons ?? [])];
+                        next[idx] = { ...next[idx], style: Number(e.target.value) };
+                        setDraft({ ...draft, extra_buttons: next });
+                      }}
+                      className="col-span-2 h-8 rounded border border-[#ecedec] px-1.5 text-xs"
+                    >
+                      {BUTTON_STYLES.map((s) => (
+                        <option key={s.value} value={s.value}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={eb.panel_id}
+                      onChange={(e) => {
+                        const next = [...(draft.extra_buttons ?? [])];
+                        next[idx] = { ...next[idx], panel_id: e.target.value };
+                        setDraft({ ...draft, extra_buttons: next });
+                      }}
+                      className="col-span-4 h-8 rounded border border-[#ecedec] px-1.5 text-xs"
+                    >
+                      {panels.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          Modal: {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft({
+                          ...draft,
+                          extra_buttons: (draft.extra_buttons ?? []).filter((_, i) => i !== idx),
+                        })
+                      }
+                      className="col-span-1 h-8 rounded bg-red-50 text-xs font-bold text-red-600"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+
+                {/* Main button of this panel */}
+                <div className="grid grid-cols-12 items-center gap-1.5 rounded-lg border border-indigo-200 bg-white p-2">
+                  <input
+                    value={draft.button_emoji}
+                    onChange={(e) => setDraft({ ...draft, button_emoji: e.target.value })}
+                    placeholder="🎟️"
+                    className="col-span-2 h-8 rounded border border-[#ecedec] text-center text-xs"
+                  />
+                  <input
+                    value={draft.button_label}
+                    onChange={(e) => setDraft({ ...draft, button_label: e.target.value })}
+                    placeholder="Support / Open a ticket"
+                    className="col-span-3 h-8 rounded border border-[#ecedec] px-2 text-xs font-semibold"
+                  />
+                  <select
+                    value={draft.button_style ?? 1}
+                    onChange={(e) => setDraft({ ...draft, button_style: Number(e.target.value) })}
+                    className="col-span-2 h-8 rounded border border-[#ecedec] px-1.5 text-xs"
+                  >
+                    {BUTTON_STYLES.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="col-span-5 truncate px-2 text-xs text-[#6b7280]">
+                    Opens this panel&apos;s Modal ({draft.modal_title})
+                  </span>
+                </div>
+              </div>
+
               {/* Sections Editor */}
               <div className="space-y-2 rounded-xl border border-[#ecedec] bg-[#fafafa] p-3.5">
                 <div className="flex items-center justify-between">
@@ -606,7 +830,7 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                       <span className="font-semibold">Section {i + 1}</span>
                       <div className="flex items-center gap-3">
                         {draft.panel_type === "support" && (
-                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                          <label className="inline-flex cursor-pointer items-center gap-1.5">
                             <input
                               type="checkbox"
                               checked={sec.dividerAfter}
@@ -646,32 +870,10 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                 ))}
               </div>
 
-              {/* Ticket Button + Link Buttons */}
-              <div className="grid gap-3 rounded-xl border border-[#ecedec] bg-[#fafafa] p-3.5 sm:grid-cols-3">
-                <label className="block">
-                  <span className="mb-1 block text-xs font-semibold text-[#6b7280]">Ticket Button Emoji</span>
-                  <input
-                    value={draft.button_emoji}
-                    onChange={(e) => setDraft({ ...draft, button_emoji: e.target.value })}
-                    className={`${inp} w-full text-center`}
-                  />
-                </label>
-                <label className="block sm:col-span-2">
-                  <span className="mb-1 block text-xs font-semibold text-[#6b7280]">
-                    Open Ticket Button Label (Opens Modal)
-                  </span>
-                  <input
-                    value={draft.button_label}
-                    onChange={(e) => setDraft({ ...draft, button_label: e.target.value })}
-                    className={`${inp} w-full font-semibold`}
-                  />
-                </label>
-              </div>
-
               {/* Modal Form Builder */}
               <div className="space-y-3 rounded-xl border border-[#ecedec] bg-[#fafafa] p-3.5">
                 <span className="block text-xs font-semibold text-[#151717]">
-                  Modal Form & Welcome Embed Configuration
+                  Modal Form & Welcome Embed Configuration (for &quot;{draft.button_label}&quot; button)
                 </span>
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   <label className="block">
@@ -696,7 +898,7 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                   <div className="space-y-1.5 rounded-lg border border-[#ecedec] bg-white p-2.5">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="font-semibold text-[#151717]">Question 1</span>
-                      <label className="inline-flex items-center gap-1 cursor-pointer">
+                      <label className="inline-flex cursor-pointer items-center gap-1">
                         <input
                           type="checkbox"
                           checked={draft.field1_required}
@@ -708,7 +910,7 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                     <input
                       value={draft.field1_label}
                       onChange={(e) => setDraft({ ...draft, field1_label: e.target.value })}
-                      placeholder="Question 1 Label (e.g. What do you wanna buy?)"
+                      placeholder="Question 1 Label"
                       className={`${inp} w-full text-xs`}
                     />
                     <input
@@ -721,8 +923,8 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
 
                   <div className="space-y-1.5 rounded-lg border border-[#ecedec] bg-white p-2.5">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-[#151717]">Question 2 (leave label blank to hide)</span>
-                      <label className="inline-flex items-center gap-1 cursor-pointer">
+                      <span className="font-semibold text-[#151717]">Question 2 (blank = hidden)</span>
+                      <label className="inline-flex cursor-pointer items-center gap-1">
                         <input
                           type="checkbox"
                           checked={draft.field2_required}
@@ -844,33 +1046,59 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
                 </div>
 
                 {previewMode === "panel" && (
-                  <div className="rounded-xl bg-[#242429] p-4" style={{ borderLeft: `4px solid ${draft.accent_color}` }}>
-                    {draft.banner_url && (
-                      <img src={draft.banner_url} alt="" className="mb-3 max-h-40 w-full rounded-lg object-cover" />
-                    )}
-                    {draft.panel_type === "purchase" && draft.title && (
-                      <h3 className="mb-2 text-sm font-bold text-white">{draft.title}</h3>
-                    )}
-                    <div className="space-y-2 text-xs leading-relaxed">
-                      {draft.sections.map((s, idx) => (
-                        <div key={idx}>
-                          <pre className="whitespace-pre-wrap font-sans">{s.text}</pre>
-                          {draft.panel_type === "support" && s.dividerAfter && (
-                            <div className="my-2.5 h-px bg-[#35363d]" />
-                          )}
+                  <div className="flex items-start gap-3">
+                    <img
+                      src={FIXED_AVATAR_URL}
+                      alt="KG"
+                      className="h-9 w-9 shrink-0 rounded-full object-cover"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <span className="font-semibold text-white">{draft.sender_name || "Kami Games Keys"}</span>
+                        <span className="rounded bg-[#5865F2] px-1 text-[10px] font-bold text-white">APP</span>
+                      </div>
+                      <div className="rounded-xl bg-[#242429] p-4" style={{ borderLeft: `4px solid ${draft.accent_color}` }}>
+                        {draft.banner_url && (
+                          <img src={draft.banner_url} alt="" className="mb-3 max-h-40 w-full rounded-lg object-cover" />
+                        )}
+                        {draft.panel_type === "purchase" && draft.title && (
+                          <h3 className="mb-2 text-sm font-bold text-white">{draft.title}</h3>
+                        )}
+                        <div className="space-y-2 text-xs leading-relaxed">
+                          {draft.sections.map((s, idx) => (
+                            <div key={idx}>
+                              <pre className="whitespace-pre-wrap font-sans">{s.text}</pre>
+                              {draft.panel_type === "support" && s.dividerAfter && (
+                                <div className="my-2.5 h-px bg-[#35363d]" />
+                              )}
+                            </div>
+                          ))}
                         </div>
-                      ))}
-                    </div>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded bg-[#5865F2] px-3 py-1.5 text-xs font-semibold text-white">
-                        <span>{draft.button_emoji}</span>
-                        <span>{draft.button_label}</span>
-                      </span>
-                      {draft.link_buttons.map((b, i) => (
-                        <span key={i} className="inline-flex items-center gap-1 rounded bg-[#35373e] px-3 py-1.5 text-xs text-white">
-                          {b.label} ↗
-                        </span>
-                      ))}
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {(draft.extra_buttons ?? []).map((eb, i) => (
+                            <span
+                              key={i}
+                              className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-semibold ${btnStyleClass(eb.style)}`}
+                            >
+                              {eb.emoji && <span>{eb.emoji}</span>}
+                              <span>{eb.label}</span>
+                            </span>
+                          ))}
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-semibold ${btnStyleClass(
+                              draft.button_style
+                            )}`}
+                          >
+                            <span>{draft.button_emoji}</span>
+                            <span>{draft.button_label}</span>
+                          </span>
+                          {draft.link_buttons.map((b, i) => (
+                            <span key={i} className="inline-flex items-center gap-1 rounded bg-[#35373e] px-3 py-1.5 text-xs text-white">
+                              {b.label} ↗
+                            </span>
+                          ))}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1136,7 +1364,7 @@ export default function DiscordTicketBotPanel({ api, uploadImage, inp, card, gho
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <a
-                href={`https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(appId)}&permissions=268528656&scope=bot`}
+                href={`https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(appId)}&permissions=805432336&scope=bot`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-semibold text-[#5865F2] hover:underline"

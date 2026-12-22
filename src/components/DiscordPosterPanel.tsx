@@ -262,7 +262,7 @@ export default function DiscordPosterPanel({ api, uploadImage, inp, card, btn, g
         presetId: sendMode === "webhook" ? selectedPresetId || null : null,
         webhookUrl: sendMode === "webhook" && !selectedPresetId ? webhookUrl : null,
         botChannelId: sendMode === "bot" ? botChannelId || null : null,
-        interactiveTicketPanelId: sendMode === "bot" && interactiveTicketPanelId ? interactiveTicketPanelId : null,
+        interactiveTicketPanelId: interactiveTicketPanelId || null,
         senderName,
         title,
         color,
@@ -273,8 +273,8 @@ export default function DiscordPosterPanel({ api, uploadImage, inp, card, btn, g
       });
       await loadAll();
       okFlash(
-        sendMode === "bot" && interactiveTicketPanelId
-          ? "Posted product card via Ticket Bot with interactive Open Ticket button!"
+        interactiveTicketPanelId
+          ? "Posted product card with interactive Open Ticket button!"
           : "Posted product showcase message to Discord with link buttons!"
       );
     } catch (e) {
@@ -445,10 +445,10 @@ export default function DiscordPosterPanel({ api, uploadImage, inp, card, btn, g
             </label>
           </div>
 
-          {sendMode === "bot" && (
+          {ticketPanels.length > 0 && (
             <label className="block rounded-xl border border-indigo-200 bg-indigo-50 p-3">
               <span className="mb-1 block text-xs font-semibold text-indigo-950">
-                🎫 Interactive Open Ticket Button (Opens Modal on Click!)
+                🎫 Interactive Open Ticket Button (Works via Webhook URL or Bot — opens modal on click!)
               </span>
               <select
                 value={interactiveTicketPanelId}
@@ -731,10 +731,9 @@ export default function DiscordPosterPanel({ api, uploadImage, inp, card, btn, g
                     )}
                   </div>
 
-                  {(buttons.some((b) => b.label.trim() && b.url.trim()) ||
-                    (sendMode === "bot" && interactiveTicketPanelId)) && (
+                  {(buttons.some((b) => b.label.trim() && b.url.trim()) || Boolean(interactiveTicketPanelId)) && (
                     <div className="flex flex-wrap gap-2 pt-0.5">
-                      {sendMode === "bot" && interactiveTicketPanelId && (
+                      {interactiveTicketPanelId && (
                         <span className="inline-flex items-center gap-1.5 rounded-[3px] bg-[#5865F2] px-3.5 py-1.5 text-xs font-medium text-white">
                           <span>🎫</span>
                           <span>Open a ticket</span>
