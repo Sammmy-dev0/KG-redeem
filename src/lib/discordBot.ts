@@ -864,9 +864,6 @@ export function buildOpenTicketModal(panel: DiscordTicketPanel, productContext?:
     modalComponents.push({
       type: 18,
       label: panel.field1_label.trim().slice(0, 45),
-      ...(panel.field1_placeholder?.trim()
-        ? { description: panel.field1_placeholder.trim().slice(0, 100) }
-        : {}),
       component: {
         type: 4,
         custom_id: "field1",
@@ -886,9 +883,6 @@ export function buildOpenTicketModal(panel: DiscordTicketPanel, productContext?:
     modalComponents.push({
       type: 18,
       label: panel.field2_label.trim().slice(0, 45),
-      ...(panel.field2_placeholder?.trim()
-        ? { description: panel.field2_placeholder.trim().slice(0, 100) }
-        : {}),
       component: {
         type: 4,
         custom_id: "field2",
