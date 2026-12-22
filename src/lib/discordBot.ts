@@ -357,10 +357,21 @@ export function maskBotToken(token: string): string {
   return `${s.slice(0, 8)}••••••••••${s.slice(-6)}`;
 }
 
-export async function getDiscordTicketConfig(): Promise<DiscordTicketConfigRow & { resolvedBotToken: string | null; resolvedPublicKey: string }> {
-  await ensureDiscordTicketsSchema();
-  const { rows } = await pool.query(`SELECT * FROM discord_ticket_config WHERE id = 1`);
-  const row = rows[0] as DiscordTicketConfigRow;
+let runtimeConfigCache: {
+  value: DiscordTicketConfigRow & { resolvedBotToken: string | null; resolvedPublicKey: string };
+  exp: number;
+} | null = null;
+const panelCache = new Map<string, { panel: DiscordTicketPanel; exp: number }>();
+
+export function invalidateDiscordBotCache(panelId?: string) {
+  runtimeConfigCache = null;
+  if (panelId) panelCache.delete(panelId);
+  else panelCache.clear();
+}
+
+function hydrateTicketConfigRow(
+  row: DiscordTicketConfigRow | undefined
+): DiscordTicketConfigRow & { resolvedBotToken: string | null; resolvedPublicKey: string } {
   let token: string | null = null;
   if (row?.bot_token_enc) {
     try {
@@ -374,24 +385,87 @@ export async function getDiscordTicketConfig(): Promise<DiscordTicketConfigRow &
   }
   const publicKey = row?.public_key?.trim() || process.env.DISCORD_PUBLIC_KEY?.trim() || "";
   return {
-    ...row,
+    ...(row as DiscordTicketConfigRow),
     staff_role_ids: Array.isArray(row?.staff_role_ids) ? row.staff_role_ids : [],
     resolvedBotToken: token,
     resolvedPublicKey: publicKey,
   };
 }
 
-export async function getDiscordPublicKeyFast(): Promise<string> {
-  const envKey = process.env.DISCORD_PUBLIC_KEY?.trim();
-  if (envKey) return envKey;
-  try {
-    const { rows } = await pool.query(`SELECT public_key FROM discord_ticket_config WHERE id = 1 LIMIT 1`);
-    const dbKey = (rows[0]?.public_key as string | undefined)?.trim();
-    if (dbKey) return dbKey;
-  } catch {
-    // Table may not exist yet; initialize via getDiscordTicketConfig below
+export async function getDiscordTicketConfig(): Promise<
+  DiscordTicketConfigRow & { resolvedBotToken: string | null; resolvedPublicKey: string }
+> {
+  await ensureDiscordTicketsSchema();
+  const { rows } = await pool.query(`SELECT * FROM discord_ticket_config WHERE id = 1`);
+  const hydrated = hydrateTicketConfigRow(rows[0] as DiscordTicketConfigRow | undefined);
+  runtimeConfigCache = { value: hydrated, exp: Date.now() + 20_000 };
+  return hydrated;
+}
+
+/** Fast hot-path loader for Discord Interactions: uses 20s memory cache and 1 single SELECT (no DDL). */
+export async function getDiscordTicketConfigFast(): Promise<
+  DiscordTicketConfigRow & { resolvedBotToken: string | null; resolvedPublicKey: string }
+> {
+  if (runtimeConfigCache && runtimeConfigCache.exp > Date.now()) {
+    return runtimeConfigCache.value;
   }
-  const cfg = await getDiscordTicketConfig();
+  try {
+    const { rows } = await pool.query(`SELECT * FROM discord_ticket_config WHERE id = 1 LIMIT 1`);
+    if (rows[0]) {
+      const hydrated = hydrateTicketConfigRow(rows[0] as DiscordTicketConfigRow);
+      runtimeConfigCache = { value: hydrated, exp: Date.now() + 20_000 };
+      return hydrated;
+    }
+  } catch {
+    // Table missing on fresh deploy -> fall back cleanly to schema initialization
+  }
+  return getDiscordTicketConfig();
+}
+
+export async function getTicketOpenContextFast(
+  panelId: string,
+  creatorDiscordId: string,
+  maxOpenPerUser: number
+): Promise<{ panel: DiscordTicketPanel | undefined; openChannelIds: string[] }> {
+  const cached = panelCache.get(panelId);
+  const now = Date.now();
+  if (cached && cached.exp > now) {
+    if (maxOpenPerUser <= 0) {
+      return { panel: cached.panel, openChannelIds: [] };
+    }
+    const { rows } = await pool.query(
+      `SELECT channel_id FROM discord_tickets WHERE creator_discord_id = $1 AND status = 'open' ORDER BY created_at DESC`,
+      [creatorDiscordId]
+    );
+    return {
+      panel: cached.panel,
+      openChannelIds: rows.map((r) => String(r.channel_id)),
+    };
+  }
+
+  const { rows } = await pool.query(
+    `SELECT
+       (SELECT row_to_json(p) FROM discord_ticket_panels p WHERE p.id = $1::uuid LIMIT 1) AS panel,
+       COALESCE(
+         (SELECT json_agg(t.channel_id ORDER BY t.created_at DESC)
+            FROM discord_tickets t
+           WHERE t.creator_discord_id = $2 AND t.status = 'open'),
+         '[]'::json
+       ) AS open_channels`,
+    [panelId, creatorDiscordId]
+  );
+  const panel = rows[0]?.panel as DiscordTicketPanel | undefined;
+  if (panel) {
+    panelCache.set(panelId, { panel, exp: now + 20_000 });
+  }
+  const openChannelIds = Array.isArray(rows[0]?.open_channels)
+    ? (rows[0].open_channels as unknown[]).map(String)
+    : [];
+  return { panel, openChannelIds };
+}
+
+export async function getDiscordPublicKeyFast(): Promise<string> {
+  const cfg = await getDiscordTicketConfigFast();
   return cfg.resolvedPublicKey;
 }
 
@@ -1108,4 +1182,5 @@ export async function saveBotCredentials(input: {
       input.autoDmTranscript ?? current.auto_dm_transcript,
     ]
   );
+  invalidateDiscordBotCache();
 }

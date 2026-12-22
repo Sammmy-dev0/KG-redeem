@@ -1,5 +1,7 @@
 import { after, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
+
+export const preferredRegion = "iad1";
 import {
   BOT_CHANNEL_ALLOW,
   buildOpenTicketModal,
@@ -9,8 +11,8 @@ import {
   extractModalValues,
   fetchAllChannelMessages,
   formatTicketChannelName,
-  getDiscordPublicKeyFast,
-  getDiscordTicketConfig,
+  getDiscordTicketConfigFast,
+  getTicketOpenContextFast,
   memberIsStaff,
   PERM_VIEW_CHANNEL,
   renderTranscriptHtml,
@@ -66,7 +68,8 @@ export async function POST(req: Request) {
   const sig = req.headers.get("x-signature-ed25519");
   const ts = req.headers.get("x-signature-timestamp");
 
-  const publicKey = await getDiscordPublicKeyFast();
+  const config = await getDiscordTicketConfigFast();
+  const publicKey = config.resolvedPublicKey;
   if (!publicKey || !verifyDiscordSignature(rawBody, sig, ts, publicKey)) {
     console.warn("discord interactions rejected", {
       hasPublicKey: Boolean(publicKey),
@@ -85,12 +88,11 @@ export async function POST(req: Request) {
     return J({ error: "Invalid JSON" }, 400);
   }
 
-  // 1. PING handshake (must reply fast before loading full config/DB schema)
+  // 1. PING handshake
   if (interaction.type === 1) {
     return J({ type: 1 });
   }
 
-  const config = await getDiscordTicketConfig();
   const appId = interaction.application_id || config.application_id;
   const user = getUserInfo(interaction);
   const isStaff = memberIsStaff(interaction.member, config.staff_role_ids);
@@ -108,15 +110,12 @@ export async function POST(req: Request) {
     const extra = parts.slice(3).join(":");
 
     if (action === "open") {
-      const [{ rows: panelRows }, { rows: openRows }] = await Promise.all([
-        pool.query(`SELECT * FROM discord_ticket_panels WHERE id = $1 LIMIT 1`, [targetId]),
-        pool.query(
-          `SELECT channel_id FROM discord_tickets WHERE creator_discord_id = $1 AND status = 'open' ORDER BY created_at DESC`,
-          [user.id]
-        ),
-      ]);
+      const { panel, openChannelIds } = await getTicketOpenContextFast(
+        targetId,
+        user.id,
+        config.max_open_per_user
+      );
 
-      const panel = panelRows[0] as DiscordTicketPanel | undefined;
       if (!panel) {
         return J({
           type: 4,
@@ -124,13 +123,13 @@ export async function POST(req: Request) {
         });
       }
 
-      if (config.max_open_per_user > 0 && openRows.length >= config.max_open_per_user) {
-        const list = openRows.map((r) => `<#${r.channel_id}>`).join(", ");
+      if (config.max_open_per_user > 0 && openChannelIds.length >= config.max_open_per_user) {
+        const list = openChannelIds.map((cid) => `<#${cid}>`).join(", ");
         return J({
           type: 4,
           data: {
             flags: EPHEMERAL,
-            content: `⚠️ You already have ${openRows.length} open ticket(s): ${list}. Please use your existing ticket channel.`,
+            content: `⚠️ You already have ${openChannelIds.length} open ticket(s): ${list}. Please use your existing ticket channel.`,
           },
         });
       }

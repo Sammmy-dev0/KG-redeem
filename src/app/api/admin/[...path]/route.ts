@@ -63,6 +63,7 @@ import {
   ensureDiscordTicketsSchema,
   fetchAllChannelMessages,
   getDiscordTicketConfig,
+  invalidateDiscordBotCache,
   renderTranscriptHtml,
   saveBotCredentials,
   sendDiscordFileMessage,
@@ -2350,6 +2351,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
             d.category_id?.trim() || null,
           ]
         );
+        invalidateDiscordBotCache(d.id);
         return J({ panel: rows[0] });
       }
 
