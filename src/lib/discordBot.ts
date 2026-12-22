@@ -361,6 +361,20 @@ export async function getDiscordTicketConfig(): Promise<DiscordTicketConfigRow &
   };
 }
 
+export async function getDiscordPublicKeyFast(): Promise<string> {
+  const envKey = process.env.DISCORD_PUBLIC_KEY?.trim();
+  if (envKey) return envKey;
+  try {
+    const { rows } = await pool.query(`SELECT public_key FROM discord_ticket_config WHERE id = 1 LIMIT 1`);
+    const dbKey = (rows[0]?.public_key as string | undefined)?.trim();
+    if (dbKey) return dbKey;
+  } catch {
+    // Table may not exist yet; initialize via getDiscordTicketConfig below
+  }
+  const cfg = await getDiscordTicketConfig();
+  return cfg.resolvedPublicKey;
+}
+
 export function verifyDiscordSignature(
   rawBody: string,
   signatureHex: string | null,

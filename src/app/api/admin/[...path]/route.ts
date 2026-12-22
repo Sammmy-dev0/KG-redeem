@@ -2181,7 +2181,13 @@ async function route(method: string, path: string, req: Request, body: Record<st
         .object({
           application_id: z.string().min(5).max(40),
           guild_id: z.string().min(5).max(40),
-          public_key: z.string().max(128).optional(),
+          public_key: z
+            .string()
+            .trim()
+            .refine((v) => v === "" || /^[0-9a-fA-F]{64}$/.test(v), {
+              message: "Public Key must be the 64-character hex string from Discord Developer Portal → General Information.",
+            })
+            .optional(),
           bot_token: z.string().max(300).optional(),
           support_category_id: z.string().max(40).nullish(),
           purchase_category_id: z.string().max(40).nullish(),

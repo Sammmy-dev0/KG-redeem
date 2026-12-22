@@ -9,6 +9,7 @@ import {
   extractModalValues,
   fetchAllChannelMessages,
   formatTicketChannelName,
+  getDiscordPublicKeyFast,
   getDiscordTicketConfig,
   memberIsStaff,
   PERM_VIEW_CHANNEL,
@@ -65,8 +66,15 @@ export async function POST(req: Request) {
   const sig = req.headers.get("x-signature-ed25519");
   const ts = req.headers.get("x-signature-timestamp");
 
-  const config = await getDiscordTicketConfig();
-  if (!config.resolvedPublicKey || !verifyDiscordSignature(rawBody, sig, ts, config.resolvedPublicKey)) {
+  const publicKey = await getDiscordPublicKeyFast();
+  if (!publicKey || !verifyDiscordSignature(rawBody, sig, ts, publicKey)) {
+    console.warn("discord interactions rejected", {
+      hasPublicKey: Boolean(publicKey),
+      pubLen: publicKey.length,
+      hasSig: Boolean(sig),
+      sigLen: sig?.length ?? 0,
+      hasTs: Boolean(ts),
+    });
     return new Response("Invalid request signature", { status: 401 });
   }
 
@@ -77,11 +85,12 @@ export async function POST(req: Request) {
     return J({ error: "Invalid JSON" }, 400);
   }
 
-  // 1. PING handshake
+  // 1. PING handshake (must reply fast before loading full config/DB schema)
   if (interaction.type === 1) {
     return J({ type: 1 });
   }
 
+  const config = await getDiscordTicketConfig();
   const appId = interaction.application_id || config.application_id;
   const user = getUserInfo(interaction);
   const isStaff = memberIsStaff(interaction.member, config.staff_role_ids);
