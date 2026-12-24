@@ -8,7 +8,6 @@ import {
   ensureGiveawaysSchema,
   finalizeExpiredGiveaways,
   type GiveawayRow,
-  normalizeContactHandle,
   updateDiscordGiveawayMessage,
 } from "@/lib/giveaways";
 
@@ -40,14 +39,6 @@ export async function GET(req: Request) {
                 WHERE e.giveaway_id = g.id
                   AND (e.user_id = $1 OR ($2::text IS NOT NULL AND e.discord_id = $2))
                 LIMIT 1) AS my_weight,
-              (SELECT e.contact_telegram FROM giveaway_entries e
-                WHERE e.giveaway_id = g.id
-                  AND (e.user_id = $1 OR ($2::text IS NOT NULL AND e.discord_id = $2))
-                LIMIT 1) AS my_contact_telegram,
-              (SELECT e.contact_discord FROM giveaway_entries e
-                WHERE e.giveaway_id = g.id
-                  AND (e.user_id = $1 OR ($2::text IS NOT NULL AND e.discord_id = $2))
-                LIMIT 1) AS my_contact_discord,
               COALESCE(
                 (SELECT json_agg(json_build_object('display_name', w.display_name) ORDER BY w.created_at ASC)
                    FROM giveaway_winners w
@@ -85,7 +76,6 @@ export async function GET(req: Request) {
       giveaways,
       myWins,
       profile: {
-        username: uRow?.username ?? "",
         hasDiscord: Boolean(discordId),
         redeemCount: uRow?.redeem_count ?? 0,
       },
@@ -104,8 +94,6 @@ export async function POST(req: Request) {
     .object({
       action: z.enum(["enter", "leave"]),
       giveawayId: z.string().uuid(),
-      contactTelegram: z.string().max(120).optional(),
-      contactDiscord: z.string().max(120).optional(),
     })
     .safeParse(body);
 
@@ -153,15 +141,6 @@ export async function POST(req: Request) {
   if (gw.target_mode === "discord") {
     return NextResponse.json(
       { error: "This giveaway is Discord-only. Enter using the button in Discord." },
-      { status: 400 }
-    );
-  }
-
-  const tgHandle = normalizeContactHandle(parsed.data.contactTelegram, "telegram");
-  const dcHandle = normalizeContactHandle(parsed.data.contactDiscord, "discord");
-  if (!tgHandle && !dcHandle) {
-    return NextResponse.json(
-      { error: "Please enter your Telegram or Discord username so we can contact you if you win." },
       { status: 400 }
     );
   }
@@ -221,17 +200,13 @@ export async function POST(req: Request) {
   );
 
   if (dup[0]) {
-    await pool.query(
-      `UPDATE giveaway_entries SET contact_telegram = COALESCE($2, contact_telegram), contact_discord = COALESCE($3, contact_discord) WHERE id = $1`,
-      [dup[0].id, tgHandle, dcHandle]
-    );
     return NextResponse.json({ ok: true, entered: true, weight: dup[0].weight });
   }
 
   await pool.query(
-    `INSERT INTO giveaway_entries (giveaway_id, user_id, discord_id, display_name, contact_telegram, contact_discord, source, weight)
-     VALUES ($1, $2, $3, $4, $5, $6, 'website', $7)`,
-    [giveawayId, uRow.id, uRow.discord_id, uRow.username, tgHandle, dcHandle, weight]
+    `INSERT INTO giveaway_entries (giveaway_id, user_id, discord_id, display_name, source, weight)
+     VALUES ($1, $2, $3, $4, 'website', $5)`,
+    [giveawayId, uRow.id, uRow.discord_id, uRow.username, weight]
   );
 
   if (gw.discord_channel_id && gw.discord_message_id) {

@@ -424,8 +424,6 @@ CREATE TABLE IF NOT EXISTS giveaway_entries (
   user_id uuid REFERENCES users(id) ON DELETE SET NULL,
   discord_id text,
   display_name text NOT NULL,
-  contact_telegram text,
-  contact_discord text,
   source text NOT NULL DEFAULT 'website' CHECK (source IN ('website', 'discord')),
   weight integer NOT NULL DEFAULT 1 CHECK (weight >= 1 AND weight <= 10),
   created_at timestamptz NOT NULL DEFAULT now()
@@ -442,8 +440,6 @@ CREATE TABLE IF NOT EXISTS giveaway_winners (
   user_id uuid REFERENCES users(id) ON DELETE SET NULL,
   discord_id text,
   display_name text NOT NULL,
-  contact_telegram text,
-  contact_discord text,
   won_key_code text,
   dm_delivered boolean NOT NULL DEFAULT false,
   rerolled boolean NOT NULL DEFAULT false,

@@ -36,23 +36,10 @@ export type GiveawayEntryRow = {
   user_id: string | null;
   discord_id: string | null;
   display_name: string;
-  contact_telegram?: string | null;
-  contact_discord?: string | null;
   source: "website" | "discord";
   weight: number;
   created_at: string;
 };
-
-export function normalizeContactHandle(raw: string | null | undefined, platform: "telegram" | "discord"): string | null {
-  let s = (raw ?? "").trim();
-  if (!s) return null;
-  if (platform === "telegram") {
-    s = s.replace(/^https?:\/\/(www\.)?(t\.me|telegram\.me)\//i, "").replace(/^@+/, "").trim();
-    if (!s) return null;
-    return `@${s.slice(0, 60)}`;
-  }
-  return s.replace(/^@+/, "").slice(0, 64) || null;
-}
 
 let giveawaySchemaPromise: Promise<void> | null = null;
 
@@ -93,15 +80,11 @@ export function ensureGiveawaysSchema() {
           user_id uuid REFERENCES users(id) ON DELETE SET NULL,
           discord_id text,
           display_name text NOT NULL,
-          contact_telegram text,
-          contact_discord text,
           source text NOT NULL DEFAULT 'website' CHECK (source IN ('website', 'discord')),
           weight integer NOT NULL DEFAULT 1 CHECK (weight >= 1 AND weight <= 10),
           created_at timestamptz NOT NULL DEFAULT now()
         )
       `);
-      await pool.query(`ALTER TABLE giveaway_entries ADD COLUMN IF NOT EXISTS contact_telegram text`);
-      await pool.query(`ALTER TABLE giveaway_entries ADD COLUMN IF NOT EXISTS contact_discord text`);
       await pool.query(`
         CREATE UNIQUE INDEX IF NOT EXISTS giveaway_entries_gw_user_uniq
           ON giveaway_entries (giveaway_id, user_id) WHERE user_id IS NOT NULL
@@ -118,16 +101,12 @@ export function ensureGiveawaysSchema() {
           user_id uuid REFERENCES users(id) ON DELETE SET NULL,
           discord_id text,
           display_name text NOT NULL,
-          contact_telegram text,
-          contact_discord text,
           won_key_code text,
           dm_delivered boolean NOT NULL DEFAULT false,
           rerolled boolean NOT NULL DEFAULT false,
           created_at timestamptz NOT NULL DEFAULT now()
         )
       `);
-      await pool.query(`ALTER TABLE giveaway_winners ADD COLUMN IF NOT EXISTS contact_telegram text`);
-      await pool.query(`ALTER TABLE giveaway_winners ADD COLUMN IF NOT EXISTS contact_discord text`);
     })().catch((err) => {
       giveawaySchemaPromise = null;
       throw err;
@@ -439,19 +418,10 @@ export async function finalizeGiveaway(giveawayId: string, origin = "https://kg-
     const {
       rows: [wRow],
     } = await pool.query(
-      `INSERT INTO giveaway_winners (giveaway_id, entry_id, user_id, discord_id, display_name, contact_telegram, contact_discord, won_key_code)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id, user_id, discord_id, display_name, contact_telegram, contact_discord, won_key_code`,
-      [
-        gw.id,
-        e.id,
-        e.user_id,
-        e.discord_id,
-        e.display_name,
-        e.contact_telegram ?? null,
-        e.contact_discord ?? null,
-        keyCode,
-      ]
+      `INSERT INTO giveaway_winners (giveaway_id, entry_id, user_id, discord_id, display_name, won_key_code)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, user_id, discord_id, display_name, won_key_code`,
+      [gw.id, e.id, e.user_id, e.discord_id, e.display_name, keyCode]
     );
     insertedWinners.push(wRow);
   }
@@ -542,19 +512,10 @@ export async function rerollGiveawayWinner(
   const {
     rows: [newWinner],
   } = await pool.query(
-    `INSERT INTO giveaway_winners (giveaway_id, entry_id, user_id, discord_id, display_name, contact_telegram, contact_discord, won_key_code)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     RETURNING id, user_id, discord_id, display_name, contact_telegram, contact_discord, won_key_code`,
-    [
-      gw.id,
-      newPick.id,
-      newPick.user_id,
-      newPick.discord_id,
-      newPick.display_name,
-      newPick.contact_telegram ?? null,
-      newPick.contact_discord ?? null,
-      keyCodes[0] ?? null,
-    ]
+    `INSERT INTO giveaway_winners (giveaway_id, entry_id, user_id, discord_id, display_name, won_key_code)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING id, user_id, discord_id, display_name, won_key_code`,
+    [gw.id, newPick.id, newPick.user_id, newPick.discord_id, newPick.display_name, keyCodes[0] ?? null]
   );
 
   const cfg = await getDiscordTicketConfigFast();

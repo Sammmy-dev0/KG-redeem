@@ -2561,8 +2561,6 @@ async function route(method: string, path: string, req: Request, body: Record<st
                          'id', w.id,
                          'display_name', w.display_name,
                          'discord_id', w.discord_id,
-                         'contact_telegram', w.contact_telegram,
-                         'contact_discord', w.contact_discord,
                          'won_key_code', w.won_key_code,
                          'dm_delivered', w.dm_delivered,
                          'rerolled', w.rerolled
@@ -2586,7 +2584,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
       const url = new URL(req.url);
       const id = uuid.parse(url.searchParams.get("id"));
       const { rows } = await pool.query(
-        `SELECT id, user_id, discord_id, display_name, contact_telegram, contact_discord, source, weight, created_at
+        `SELECT id, user_id, discord_id, display_name, source, weight, created_at
            FROM giveaway_entries
           WHERE giveaway_id = $1
           ORDER BY created_at DESC

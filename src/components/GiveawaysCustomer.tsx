@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Gift, Sparkles, Trophy, Users, X } from "lucide-react";
+import { Check, Copy, Gift, Sparkles, Trophy, Users } from "lucide-react";
 
 type PublicGiveaway = {
   id: string;
@@ -25,8 +25,6 @@ type PublicGiveaway = {
   entry_count: number;
   total_weight: number;
   my_weight: number | null;
-  my_contact_telegram: string | null;
-  my_contact_discord: string | null;
   winners: Array<{ display_name: string }>;
 };
 
@@ -44,8 +42,6 @@ type MyWin = {
 
 const card =
   "rounded-3xl border border-white/10 bg-gradient-to-br from-[var(--vault-card)] to-[var(--vault-secondary)] shadow-xl shadow-black/30";
-const inp =
-  "w-full rounded-xl border border-white/15 bg-[var(--vault-bg)] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[var(--vault-accent)]";
 
 function formatRemaining(endsAt: string, nowMs: number) {
   const diff = Math.max(0, new Date(endsAt).getTime() - nowMs);
@@ -67,12 +63,6 @@ export default function GiveawaysCustomer() {
   const [flash, setFlash] = useState<{ msg: string; err?: boolean } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // Contact modal state when clicking Enter Giveaway
-  const [modalGw, setModalGw] = useState<PublicGiveaway | null>(null);
-  const [contactTelegram, setContactTelegram] = useState("");
-  const [contactDiscord, setContactDiscord] = useState("");
-  const [modalErr, setModalErr] = useState("");
-
   const load = useCallback(async () => {
     const r = await fetch("/api/giveaways", { cache: "no-store" });
     if (r.status === 401) {
@@ -93,55 +83,14 @@ export default function GiveawaysCustomer() {
     return () => clearInterval(t);
   }, []);
 
-  function openEnterModal(gw: PublicGiveaway) {
-    if (gw.my_weight) {
-      leaveGiveaway(gw);
-      return;
-    }
-    setModalErr("");
-    setModalGw(gw);
-  }
-
-  async function submitEntry(e: React.FormEvent) {
-    e.preventDefault();
-    if (!modalGw) return;
-    if (!contactTelegram.trim() && !contactDiscord.trim()) {
-      setModalErr("Please enter your Telegram or Discord username so we can contact you if you win.");
-      return;
-    }
-    setBusyId(modalGw.id);
-    setModalErr("");
-    setFlash(null);
-
-    const r = await fetch("/api/giveaways", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "enter",
-        giveawayId: modalGw.id,
-        contactTelegram: contactTelegram.trim() || undefined,
-        contactDiscord: contactDiscord.trim() || undefined,
-      }),
-    });
-    const d = await r.json().catch(() => ({}));
-    setBusyId(null);
-    if (!r.ok) {
-      setModalErr(d.error || "Could not enter giveaway.");
-      return;
-    }
-    const title = modalGw.title;
-    setModalGw(null);
-    setFlash({ msg: `Entered "${title}" (${d.weight ?? 1}× entry)! Good luck!` });
-    await load();
-  }
-
-  async function leaveGiveaway(gw: PublicGiveaway) {
+  async function toggleEntry(gw: PublicGiveaway) {
     setBusyId(gw.id);
     setFlash(null);
+    const action = gw.my_weight ? "leave" : "enter";
     const r = await fetch("/api/giveaways", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "leave", giveawayId: gw.id }),
+      body: JSON.stringify({ action, giveawayId: gw.id }),
     });
     const d = await r.json().catch(() => ({}));
     setBusyId(null);
@@ -149,7 +98,12 @@ export default function GiveawaysCustomer() {
       setFlash({ msg: d.error || "Could not update entry.", err: true });
       return;
     }
-    setFlash({ msg: `Left "${gw.title}".` });
+    setFlash({
+      msg:
+        action === "enter"
+          ? `Entered "${gw.title}" (${d.weight ?? 1}× entry)! Good luck!`
+          : `Left "${gw.title}".`,
+    });
     await load();
   }
 
@@ -185,7 +139,7 @@ export default function GiveawaysCustomer() {
           Giveaways
         </h1>
         <p className="mt-1 text-sm text-[#A5B5A9]">
-          Enter live KG Keys giveaways using your Telegram or Discord username so we can contact you if you win.
+          Enter live KG Keys giveaways in one click. Winners automatically receive their prize keys here and via Discord DM.
         </p>
       </div>
 
@@ -270,7 +224,7 @@ export default function GiveawaysCustomer() {
           </div>
         ) : active.length === 0 ? (
           <div className={`${card} p-8 text-center text-sm text-[#A5B5A9]`}>
-            No active giveaways right now — check back soon!
+            No active giveaways right now — check back soon or watch Discord!
           </div>
         ) : (
           <div className="grid gap-5 lg:grid-cols-2">
@@ -285,13 +239,6 @@ export default function GiveawaysCustomer() {
                   : gw.entry_count > 0
                     ? Math.min(100, Math.round((gw.winner_count / (gw.entry_count + 1)) * 1000) / 10)
                     : 100;
-
-              const contactSummary = [
-                gw.my_contact_telegram ? `Telegram ${gw.my_contact_telegram}` : null,
-                gw.my_contact_discord ? `Discord ${gw.my_contact_discord}` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ");
 
               return (
                 <article key={gw.id} className={`${card} flex flex-col justify-between overflow-hidden p-6`}>
@@ -361,29 +308,22 @@ export default function GiveawaysCustomer() {
                         💬 Discord-only giveaway — click <strong>Enter Giveaway</strong> inside our Discord channel.
                       </span>
                     ) : (
-                      <div className="space-y-2">
-                        <button
-                          type="button"
-                          disabled={busyId === gw.id || rem.ended}
-                          onClick={() => openEnterModal(gw)}
-                          className={`w-full rounded-xl py-3 text-sm font-semibold transition disabled:opacity-50 ${
-                            entered
-                              ? "border border-[var(--vault-accent)]/40 bg-[var(--vault-accent)]/15 text-[var(--vault-accent)] hover:bg-white/5"
-                              : "bg-[var(--vault-accent)] text-[#071B10] hover:brightness-110"
-                          }`}
-                        >
-                          {busyId === gw.id
-                            ? "Updating…"
-                            : entered
-                              ? `✓ Entered (${gw.my_weight}×) — Click to Leave`
-                              : "🎉 Enter Giveaway Now"}
-                        </button>
-                        {entered && contactSummary && (
-                          <p className="text-center text-xs text-[#A5B5A9]">
-                            Contact on win: <strong className="text-white">{contactSummary}</strong>
-                          </p>
-                        )}
-                      </div>
+                      <button
+                        type="button"
+                        disabled={busyId === gw.id || rem.ended}
+                        onClick={() => toggleEntry(gw)}
+                        className={`w-full rounded-xl py-3 text-sm font-semibold transition disabled:opacity-50 ${
+                          entered
+                            ? "border border-[var(--vault-accent)]/40 bg-[var(--vault-accent)]/15 text-[var(--vault-accent)] hover:bg-white/5"
+                            : "bg-[var(--vault-accent)] text-[#071B10] hover:brightness-110"
+                        }`}
+                      >
+                        {busyId === gw.id
+                          ? "Updating…"
+                          : entered
+                            ? `✓ Entered (${gw.my_weight}×) — Click to Leave`
+                            : "🎉 Enter Giveaway Now"}
+                      </button>
                     )}
                   </div>
                 </article>
@@ -419,86 +359,6 @@ export default function GiveawaysCustomer() {
             ))}
           </div>
         </section>
-      )}
-
-      {/* CONTACT INFO MODAL ("How can we contact you?") */}
-      {modalGw && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className={`${card} w-full max-w-md p-6`}>
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--vault-accent)]">
-                  Enter Giveaway
-                </p>
-                <h3 className="mt-0.5 text-xl font-bold text-white">How can we contact you?</h3>
-                <p className="mt-1 text-xs text-[#A5B5A9]">
-                  Enter your Telegram or Discord username so we can contact you if you win{" "}
-                  <strong className="text-white">{modalGw.title}</strong>.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalGw(null)}
-                className="rounded-lg p-1.5 text-[#A5B5A9] hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={submitEntry} className="mt-5 space-y-4">
-              <label className="block">
-                <span className="mb-1.5 block text-xs font-semibold text-[#A5B5A9]">
-                  Telegram Username (for Telegram members)
-                </span>
-                <input
-                  value={contactTelegram}
-                  onChange={(e) => setContactTelegram(e.target.value)}
-                  placeholder="@your_telegram"
-                  className={inp}
-                />
-              </label>
-
-              <label className="block">
-                <span className="mb-1.5 block text-xs font-semibold text-[#A5B5A9]">
-                  Discord Username (for Discord members)
-                </span>
-                <input
-                  value={contactDiscord}
-                  onChange={(e) => setContactDiscord(e.target.value)}
-                  placeholder="your_discord"
-                  className={inp}
-                />
-              </label>
-
-              <p className="text-[11px] text-[#A5B5A9]">
-                Provide at least one contact method (Telegram, Discord, or both).
-              </p>
-
-              {modalErr && (
-                <p className="rounded-xl border border-red-400/30 bg-red-500/15 px-3 py-2 text-xs text-red-300">
-                  {modalErr}
-                </p>
-              )}
-
-              <div className="flex gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setModalGw(null)}
-                  className="flex-1 rounded-xl border border-white/15 py-2.5 text-sm font-medium text-white hover:bg-white/5"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={busyId === modalGw.id}
-                  className="flex-1 rounded-xl bg-[var(--vault-accent)] py-2.5 text-sm font-semibold text-[#071B10] hover:brightness-110 disabled:opacity-50"
-                >
-                  {busyId === modalGw.id ? "Entering…" : "Confirm Entry"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
       )}
     </main>
   );

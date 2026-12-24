@@ -617,15 +617,7 @@ describe("discord ticket bot helpers", async () => {
 });
 
 describe("giveaway helpers", async () => {
-  const { pickWeightedWinners, buildDiscordGiveawayPayload, normalizeContactHandle } = await import("@/lib/giveaways");
-
-  it("normalizes Telegram and Discord contact handles cleanly", () => {
-    expect(normalizeContactHandle("https://t.me/kamigames_user", "telegram")).toBe("@kamigames_user");
-    expect(normalizeContactHandle("@@alex99", "telegram")).toBe("@alex99");
-    expect(normalizeContactHandle("alex99", "telegram")).toBe("@alex99");
-    expect(normalizeContactHandle("  ", "telegram")).toBeNull();
-    expect(normalizeContactHandle("@sammy.dev", "discord")).toBe("sammy.dev");
-  });
+  const { pickWeightedWinners, buildDiscordGiveawayPayload } = await import("@/lib/giveaways");
 
   it("picks unique weighted winners without duplicates or excluded entries", () => {
     const entries = [
