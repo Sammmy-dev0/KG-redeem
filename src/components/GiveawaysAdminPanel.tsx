@@ -26,6 +26,8 @@ type WinnerRow = {
   id: string;
   display_name: string;
   discord_id: string | null;
+  contact_telegram?: string | null;
+  contact_discord?: string | null;
   won_key_code: string | null;
   dm_delivered: boolean;
   rerolled: boolean;
@@ -60,6 +62,8 @@ type GiveawayItem = {
 type EntryItem = {
   id: string;
   display_name: string;
+  contact_telegram?: string | null;
+  contact_discord?: string | null;
   source: "website" | "discord";
   weight: number;
   created_at: string;
@@ -619,9 +623,25 @@ export default function GiveawaysAdminPanel({ api, uploadImage, inp, card, ghost
                             <p className="text-[#6b7280]">No entries yet.</p>
                           ) : (
                             entriesList.map((e) => (
-                              <div key={e.id} className="flex items-center justify-between border-t border-[#f3f3f4] py-1">
-                                <span>
-                                  <strong>{e.display_name}</strong> ({e.source} · {e.weight}×)
+                              <div key={e.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-[#f3f3f4] py-1.5">
+                                <span className="flex flex-wrap items-center gap-1.5">
+                                  <strong>{e.display_name}</strong>
+                                  <span className="text-[#6b7280]">({e.source} · {e.weight}×)</span>
+                                  {e.contact_telegram && (
+                                    <a
+                                      href={`https://t.me/${e.contact_telegram.replace(/^@/, "")}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 hover:underline"
+                                    >
+                                      TG: {e.contact_telegram}
+                                    </a>
+                                  )}
+                                  {e.contact_discord && (
+                                    <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700">
+                                      DC: {e.contact_discord}
+                                    </span>
+                                  )}
                                 </span>
                                 {gw.status === "active" && (
                                   <button
@@ -652,8 +672,30 @@ export default function GiveawaysAdminPanel({ api, uploadImage, inp, card, ghost
                           </div>
                           {activeWinners.map((w) => (
                             <div key={w.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-[#f3f3f4] pt-1.5">
-                              <div>
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="font-semibold text-[#151717]">{w.display_name}</span>
+                                {w.contact_telegram && (
+                                  <a
+                                    href={`https://t.me/${w.contact_telegram.replace(/^@/, "")}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 hover:underline"
+                                  >
+                                    TG: {w.contact_telegram}
+                                  </a>
+                                )}
+                                {w.contact_discord && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(w.contact_discord!);
+                                      okFlash(`Copied Discord contact: ${w.contact_discord}`);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700"
+                                  >
+                                    DC: {w.contact_discord} <Copy className="h-2.5 w-2.5" />
+                                  </button>
+                                )}
                                 {w.won_key_code && (
                                   <button
                                     type="button"
@@ -661,13 +703,13 @@ export default function GiveawaysAdminPanel({ api, uploadImage, inp, card, ghost
                                       navigator.clipboard.writeText(w.won_key_code!);
                                       okFlash(`Copied ${w.won_key_code}`);
                                     }}
-                                    className="ml-2 inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px]"
+                                    className="inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px]"
                                   >
                                     {w.won_key_code} <Copy className="h-3 w-3" />
                                   </button>
                                 )}
                                 {w.dm_delivered && (
-                                  <span className="ml-1.5 text-[11px] text-emerald-700">
+                                  <span className="text-[11px] text-emerald-700">
                                     <CheckCircle2 className="mr-0.5 inline h-3 w-3" /> DM Sent
                                   </span>
                                 )}

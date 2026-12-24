@@ -8,6 +8,7 @@ import {
   ensureGiveawaysSchema,
   finalizeExpiredGiveaways,
   type GiveawayRow,
+  normalizeContactHandle,
   updateDiscordGiveawayMessage,
 } from "@/lib/giveaways";
 
@@ -19,14 +20,18 @@ export async function GET(req: Request) {
   await ensureGiveawaysSchema();
   await finalizeExpiredGiveaways(origin);
 
-  const [{ rows: userInfo }, { rows: giveaways }, { rows: myWins }] = await Promise.all([
-    pool.query(
-      `SELECT u.discord_id, u.username,
-              (SELECT count(*)::int FROM redemptions r WHERE r.user_id = u.id) AS redeem_count
-         FROM users u
-        WHERE u.id = $1 LIMIT 1`,
-      [user.id]
-    ),
+  const { rows: userInfo } = await pool.query(
+    `SELECT u.discord_id, u.username,
+            (SELECT count(*)::int FROM redemptions r WHERE r.user_id = u.id) AS redeem_count
+       FROM users u
+      WHERE u.id = $1 LIMIT 1`,
+    [user.id]
+  );
+
+  const uRow = userInfo[0] as { discord_id: string | null; username: string; redeem_count: number } | undefined;
+  const discordId = uRow?.discord_id ?? null;
+
+  const [{ rows: giveaways }, { rows: myWins }] = await Promise.all([
     pool.query(
       `SELECT g.*, p.name AS product_name, p.logo_url AS product_logo,
               (SELECT count(*)::int FROM giveaway_entries e WHERE e.giveaway_id = g.id) AS entry_count,
@@ -35,6 +40,14 @@ export async function GET(req: Request) {
                 WHERE e.giveaway_id = g.id
                   AND (e.user_id = $1 OR ($2::text IS NOT NULL AND e.discord_id = $2))
                 LIMIT 1) AS my_weight,
+              (SELECT e.contact_telegram FROM giveaway_entries e
+                WHERE e.giveaway_id = g.id
+                  AND (e.user_id = $1 OR ($2::text IS NOT NULL AND e.discord_id = $2))
+                LIMIT 1) AS my_contact_telegram,
+              (SELECT e.contact_discord FROM giveaway_entries e
+                WHERE e.giveaway_id = g.id
+                  AND (e.user_id = $1 OR ($2::text IS NOT NULL AND e.discord_id = $2))
+                LIMIT 1) AS my_contact_discord,
               COALESCE(
                 (SELECT json_agg(json_build_object('display_name', w.display_name) ORDER BY w.created_at ASC)
                    FROM giveaway_winners w
@@ -46,7 +59,7 @@ export async function GET(req: Request) {
         WHERE g.status <> 'cancelled'
         ORDER BY (g.status = 'active') DESC, g.ends_at ASC, g.created_at DESC
         LIMIT 30`,
-      [user.id, null]
+      [user.id, discordId]
     ),
     pool.query(
       `SELECT w.id, w.giveaway_id, w.won_key_code, w.created_at,
@@ -63,74 +76,17 @@ export async function GET(req: Request) {
           AND (w.user_id = $1 OR ($2::text IS NOT NULL AND w.discord_id = $2))
         ORDER BY w.created_at DESC
         LIMIT 20`,
-      [user.id, null]
+      [user.id, discordId]
     ),
   ]);
-
-  const uRow = userInfo[0] as { discord_id: string | null; username: string; redeem_count: number } | undefined;
-
-  // If user has discord_id, include Discord-sourced entries/wins seamlessly too
-  if (uRow?.discord_id) {
-    const [{ rows: gwWithDiscord }, { rows: winsWithDiscord }] = await Promise.all([
-      pool.query(
-        `SELECT g.*, p.name AS product_name, p.logo_url AS product_logo,
-                (SELECT count(*)::int FROM giveaway_entries e WHERE e.giveaway_id = g.id) AS entry_count,
-                (SELECT COALESCE(sum(e.weight), 0)::int FROM giveaway_entries e WHERE e.giveaway_id = g.id) AS total_weight,
-                (SELECT e.weight FROM giveaway_entries e
-                  WHERE e.giveaway_id = g.id
-                    AND (e.user_id = $1 OR e.discord_id = $2)
-                  LIMIT 1) AS my_weight,
-                COALESCE(
-                  (SELECT json_agg(json_build_object('display_name', w.display_name) ORDER BY w.created_at ASC)
-                     FROM giveaway_winners w
-                    WHERE w.giveaway_id = g.id AND w.rerolled = false),
-                  '[]'::json
-                ) AS winners
-           FROM giveaways g
-           LEFT JOIN products p ON p.id = g.product_id
-          WHERE g.status <> 'cancelled'
-          ORDER BY (g.status = 'active') DESC, g.ends_at ASC, g.created_at DESC
-          LIMIT 30`,
-        [user.id, uRow.discord_id]
-      ),
-      pool.query(
-        `SELECT w.id, w.giveaway_id, w.won_key_code, w.created_at,
-                g.title, g.prize_type, g.custom_prize, p.name AS product_name,
-                EXISTS (
-                  SELECT 1 FROM redeem_keys rk
-                   WHERE rk.code = REPLACE(COALESCE(w.won_key_code, ''), '-', '')
-                     AND rk.redeemed_count >= rk.max_redemptions
-                ) AS already_redeemed
-           FROM giveaway_winners w
-           JOIN giveaways g ON g.id = w.giveaway_id
-           LEFT JOIN products p ON p.id = g.product_id
-          WHERE w.rerolled = false
-            AND (w.user_id = $1 OR w.discord_id = $2)
-          ORDER BY w.created_at DESC
-          LIMIT 20`,
-        [user.id, uRow.discord_id]
-      ),
-    ]);
-
-    return NextResponse.json(
-      {
-        giveaways: gwWithDiscord,
-        myWins: winsWithDiscord,
-        profile: {
-          hasDiscord: true,
-          redeemCount: uRow.redeem_count,
-        },
-      },
-      { headers: { "Cache-Control": "no-store" } }
-    );
-  }
 
   return NextResponse.json(
     {
       giveaways,
       myWins,
       profile: {
-        hasDiscord: false,
+        username: uRow?.username ?? "",
+        hasDiscord: Boolean(discordId),
         redeemCount: uRow?.redeem_count ?? 0,
       },
     },
@@ -148,6 +104,8 @@ export async function POST(req: Request) {
     .object({
       action: z.enum(["enter", "leave"]),
       giveawayId: z.string().uuid(),
+      contactTelegram: z.string().max(120).optional(),
+      contactDiscord: z.string().max(120).optional(),
     })
     .safeParse(body);
 
@@ -195,6 +153,15 @@ export async function POST(req: Request) {
   if (gw.target_mode === "discord") {
     return NextResponse.json(
       { error: "This giveaway is Discord-only. Enter using the button in Discord." },
+      { status: 400 }
+    );
+  }
+
+  const tgHandle = normalizeContactHandle(parsed.data.contactTelegram, "telegram");
+  const dcHandle = normalizeContactHandle(parsed.data.contactDiscord, "discord");
+  if (!tgHandle && !dcHandle) {
+    return NextResponse.json(
+      { error: "Please enter your Telegram or Discord username so we can contact you if you win." },
       { status: 400 }
     );
   }
@@ -254,13 +221,17 @@ export async function POST(req: Request) {
   );
 
   if (dup[0]) {
+    await pool.query(
+      `UPDATE giveaway_entries SET contact_telegram = COALESCE($2, contact_telegram), contact_discord = COALESCE($3, contact_discord) WHERE id = $1`,
+      [dup[0].id, tgHandle, dcHandle]
+    );
     return NextResponse.json({ ok: true, entered: true, weight: dup[0].weight });
   }
 
   await pool.query(
-    `INSERT INTO giveaway_entries (giveaway_id, user_id, discord_id, display_name, source, weight)
-     VALUES ($1, $2, $3, $4, 'website', $5)`,
-    [giveawayId, uRow.id, uRow.discord_id, uRow.username, weight]
+    `INSERT INTO giveaway_entries (giveaway_id, user_id, discord_id, display_name, contact_telegram, contact_discord, source, weight)
+     VALUES ($1, $2, $3, $4, $5, $6, 'website', $7)`,
+    [giveawayId, uRow.id, uRow.discord_id, uRow.username, tgHandle, dcHandle, weight]
   );
 
   if (gw.discord_channel_id && gw.discord_message_id) {
