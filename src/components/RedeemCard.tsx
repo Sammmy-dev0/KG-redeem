@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { KeyRound, ClipboardPaste, X, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
 
@@ -14,6 +14,11 @@ export default function RedeemCard({
   showExplore?: boolean;
 }) {
   const [code, setCode] = useState("");
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const pre = new URLSearchParams(window.location.search).get("redeemKey");
+    if (pre) setCode(pre.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 40));
+  }, []);
   const [state, setState] = useState<{ kind: "idle" | "loading" | "ok" | "err"; msg: string }>({
     kind: "idle",
     msg: "",

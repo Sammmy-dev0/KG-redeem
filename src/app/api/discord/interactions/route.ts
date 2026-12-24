@@ -21,6 +21,13 @@ import {
   verifyDiscordSignature,
   type DiscordTicketPanel,
 } from "@/lib/discordBot";
+import { getRequestOrigin } from "@/lib/discord";
+import {
+  ensureGiveawaysSchema,
+  finalizeExpiredGiveaways,
+  type GiveawayRow,
+  updateDiscordGiveawayMessage,
+} from "@/lib/giveaways";
 
 const J = (d: unknown, status = 200) => NextResponse.json(d, { status });
 const EPHEMERAL = 64;
@@ -101,6 +108,146 @@ export async function POST(req: Request) {
   if (interaction.type === 3) {
     const customId = interaction.data?.custom_id || "";
     const parts = customId.split(":");
+
+    // Giveaway enter/leave buttons: kg_gw:<enter|leave>:<giveawayId>
+    if (parts[0] === "kg_gw") {
+      const gwAction = parts[1];
+      const giveawayId = parts[2];
+      const origin = getRequestOrigin(req);
+
+      if (gwAction === "enter" || gwAction === "leave") {
+        after(async () => {
+          try {
+            await ensureGiveawaysSchema();
+            await finalizeExpiredGiveaways(origin);
+            const { rows: gwRows } = await pool.query(
+              `SELECT g.*, p.name AS product_name
+                 FROM giveaways g
+                 LEFT JOIN products p ON p.id = g.product_id
+                WHERE g.id = $1 LIMIT 1`,
+              [giveawayId]
+            );
+            const gw = gwRows[0] as GiveawayRow | undefined;
+            if (!gw) {
+              await patchOriginal(appId, interaction.token, { content: "❌ This giveaway no longer exists." });
+              return;
+            }
+            if (gw.status !== "active" || new Date(gw.ends_at).getTime() <= Date.now()) {
+              await patchOriginal(appId, interaction.token, { content: "⏰ This giveaway has already ended!" });
+              return;
+            }
+
+            if (gwAction === "leave") {
+              await pool.query(
+                `DELETE FROM giveaway_entries WHERE giveaway_id = $1 AND discord_id = $2`,
+                [giveawayId, user.id]
+              );
+              await updateDiscordGiveawayMessage(giveawayId, origin);
+              await patchOriginal(appId, interaction.token, {
+                content: `You have left the **${gw.title}** giveaway.`,
+                components: [],
+              });
+              return;
+            }
+
+            if (gw.target_mode === "website") {
+              await patchOriginal(appId, interaction.token, {
+                content: `🌐 Entries for this giveaway are only accepted on the website: ${origin}/dashboard/giveaways`,
+              });
+              return;
+            }
+
+            const memberRoles = Array.isArray(interaction.member?.roles) ? interaction.member.roles : [];
+            if (gw.required_role_id && !memberRoles.includes(gw.required_role_id)) {
+              await patchOriginal(appId, interaction.token, {
+                content: `⛔ You need the <@&${gw.required_role_id}> role to enter **${gw.title}**.`,
+              });
+              return;
+            }
+
+            // Look up linked KG Keys site account (for min_redeems check & auto site win view)
+            const { rows: userRows } = await pool.query(
+              `SELECT id, username FROM users WHERE discord_id = $1 LIMIT 1`,
+              [user.id]
+            );
+            const linkedUser = userRows[0] as { id: string; username: string } | undefined;
+
+            if (gw.min_redeems > 0) {
+              if (!linkedUser) {
+                await patchOriginal(appId, interaction.token, {
+                  content: `🔑 **${gw.title}** requires at least **${gw.min_redeems}** redeemed key(s) on KG Keys. Sign in with Discord at ${origin}/login first.`,
+                });
+                return;
+              }
+              const { rows: rCnt } = await pool.query(
+                `SELECT count(*)::int AS c FROM redemptions WHERE user_id = $1`,
+                [linkedUser.id]
+              );
+              if ((rCnt[0]?.c ?? 0) < gw.min_redeems) {
+                await patchOriginal(appId, interaction.token, {
+                  content: `🔑 You need at least **${gw.min_redeems}** redeemed key(s) on KG Keys to enter (you have ${rCnt[0]?.c ?? 0}).`,
+                });
+                return;
+              }
+            }
+
+            const { rows: existing } = await pool.query(
+              `SELECT id, weight FROM giveaway_entries
+                WHERE giveaway_id = $1 AND (discord_id = $2 OR ($3::uuid IS NOT NULL AND user_id = $3))
+                LIMIT 1`,
+              [giveawayId, user.id, linkedUser?.id ?? null]
+            );
+
+            if (existing[0]) {
+              await patchOriginal(appId, interaction.token, {
+                content: `✅ You are already entered in **${gw.title}** (${existing[0].weight}× entries). Good luck!`,
+                components: [
+                  {
+                    type: 1,
+                    components: [
+                      {
+                        type: 2,
+                        style: 4,
+                        custom_id: `kg_gw:leave:${giveawayId}`,
+                        label: "Leave Giveaway",
+                      },
+                    ],
+                  },
+                ],
+              });
+              return;
+            }
+
+            const weight =
+              gw.bonus_role_id && memberRoles.includes(gw.bonus_role_id)
+                ? Math.max(1, gw.bonus_multiplier)
+                : 1;
+
+            await pool.query(
+              `INSERT INTO giveaway_entries (giveaway_id, user_id, discord_id, display_name, source, weight)
+               VALUES ($1, $2, $3, $4, 'discord', $5)`,
+              [giveawayId, linkedUser?.id ?? null, user.id, user.name, weight]
+            );
+
+            await updateDiscordGiveawayMessage(giveawayId, origin);
+            await patchOriginal(appId, interaction.token, {
+              content:
+                weight > 1
+                  ? `🎉 **Entry Confirmed!** You received **${weight}× bonus entries** in **${gw.title}**! Good luck!`
+                  : `🎉 **Entry Confirmed!** You're entered into **${gw.title}**. Good luck!`,
+            });
+          } catch (err) {
+            await patchOriginal(appId, interaction.token, {
+              content: `❌ Could not process giveaway entry: ${(err as Error).message}`,
+            });
+          }
+        });
+        return J({ type: 5, data: { flags: EPHEMERAL } });
+      }
+
+      return J({ type: 4, data: { flags: EPHEMERAL, content: "Unknown giveaway action." } });
+    }
+
     // Format: kg_tkt:<action>:<targetId>[:<extra>]
     if (parts[0] !== "kg_tkt") {
       return J({ type: 4, data: { flags: EPHEMERAL, content: "Unknown button action." } });

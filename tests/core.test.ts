@@ -615,3 +615,74 @@ describe("discord ticket bot helpers", async () => {
     });
   });
 });
+
+describe("giveaway helpers", async () => {
+  const { pickWeightedWinners, buildDiscordGiveawayPayload } = await import("@/lib/giveaways");
+
+  it("picks unique weighted winners without duplicates or excluded entries", () => {
+    const entries = [
+      { id: "e1", weight: 1 },
+      { id: "e2", weight: 3 },
+      { id: "e3", weight: 2 },
+      { id: "e4", weight: 1 },
+    ];
+    const picked = pickWeightedWinners(entries, 2, new Set(["e1"]));
+    expect(picked).toHaveLength(2);
+    expect(new Set(picked.map((p) => p.id)).size).toBe(2);
+    expect(picked.some((p) => p.id === "e1")).toBe(false);
+  });
+
+  it("builds Discord giveaway payloads for active and ended states", () => {
+    const gw = {
+      id: "44444444-4444-4444-4444-444444444444",
+      title: "Netflix Drop",
+      description: "Win free keys!",
+      prize_type: "product" as const,
+      product_id: null,
+      product_name: "Netflix Premium",
+      custom_prize: null,
+      winner_count: 2,
+      target_mode: "both" as const,
+      accent_color: "#38e58c",
+      banner_url: null,
+      require_discord_member: true,
+      required_role_id: null,
+      bonus_role_id: null,
+      bonus_multiplier: 2,
+      min_redeems: 0,
+      auto_deliver_keys: true,
+      discord_channel_id: null,
+      discord_message_id: null,
+      status: "active" as const,
+      ends_at: "2026-12-30T00:00:00.000Z",
+      ended_at: null,
+      created_at: "",
+    };
+
+    const activeMsg = buildDiscordGiveawayPayload({
+      giveaway: gw,
+      entryCount: 42,
+      origin: "https://kg-redeem.vercel.app",
+    });
+    expect(activeMsg.components[0].components[0]).toMatchObject({
+      custom_id: "kg_gw:enter:44444444-4444-4444-4444-444444444444",
+      label: "Enter Giveaway (42)",
+      disabled: false,
+    });
+    expect(activeMsg.components[0].components[1]).toMatchObject({
+      style: 5,
+      url: "https://kg-redeem.vercel.app/dashboard/giveaways",
+    });
+
+    const endedMsg = buildDiscordGiveawayPayload({
+      giveaway: { ...gw, status: "ended" },
+      entryCount: 42,
+      origin: "https://kg-redeem.vercel.app",
+      winners: [{ discord_id: "123", display_name: "Nayem" }],
+    });
+    expect(endedMsg.components[0].components[0]).toMatchObject({
+      disabled: true,
+      label: "Giveaway Ended (42)",
+    });
+  });
+});

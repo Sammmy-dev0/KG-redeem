@@ -71,6 +71,15 @@ import {
   type DiscordTicketPanel,
 } from "@/lib/discordBot";
 import {
+  buildDiscordGiveawayPayload,
+  ensureGiveawaysSchema,
+  finalizeExpiredGiveaways,
+  finalizeGiveaway,
+  type GiveawayRow,
+  rerollGiveawayWinner,
+  updateDiscordGiveawayMessage,
+} from "@/lib/giveaways";
+import {
   attachmentInputSchema,
   fetchTicketMessages,
   getAdminAuthorLabel,
@@ -2533,6 +2542,217 @@ async function route(method: string, path: string, req: Request, body: Record<st
         await discordRest(cfg.resolvedBotToken, `/channels/${ticket.channel_id}`, { method: "DELETE" }).catch(() => null);
       }
 
+      return J({ ok: true });
+    }
+
+    case "GET giveaways": {
+      await ensureGiveawaysSchema();
+      await ensureDiscordPosterSchema();
+      const origin = getRequestOrigin(req);
+      await finalizeExpiredGiveaways(origin);
+
+      const [{ rows: giveaways }, { rows: products }, { rows: webhookPresets }] = await Promise.all([
+        pool.query(
+          `SELECT g.*, p.name AS product_name,
+                  (SELECT count(*)::int FROM giveaway_entries e WHERE e.giveaway_id = g.id) AS entry_count,
+                  COALESCE(
+                    (SELECT json_agg(
+                       json_build_object(
+                         'id', w.id,
+                         'display_name', w.display_name,
+                         'discord_id', w.discord_id,
+                         'won_key_code', w.won_key_code,
+                         'dm_delivered', w.dm_delivered,
+                         'rerolled', w.rerolled
+                       ) ORDER BY w.created_at ASC
+                     ) FROM giveaway_winners w WHERE w.giveaway_id = g.id),
+                    '[]'::json
+                  ) AS winners
+             FROM giveaways g
+             LEFT JOIN products p ON p.id = g.product_id
+            ORDER BY (g.status = 'active') DESC, g.created_at DESC
+            LIMIT 50`
+        ),
+        pool.query(`SELECT id, name FROM products WHERE available = true ORDER BY name ASC`),
+        pool.query(`SELECT id, label, webhook_masked FROM discord_webhook_presets ORDER BY created_at DESC`),
+      ]);
+      return J({ giveaways, products, webhookPresets });
+    }
+
+    case "GET giveaways/entries": {
+      await ensureGiveawaysSchema();
+      const url = new URL(req.url);
+      const id = uuid.parse(url.searchParams.get("id"));
+      const { rows } = await pool.query(
+        `SELECT id, user_id, discord_id, display_name, source, weight, created_at
+           FROM giveaway_entries
+          WHERE giveaway_id = $1
+          ORDER BY created_at DESC
+          LIMIT 300`,
+        [id]
+      );
+      return J({ entries: rows });
+    }
+
+    case "POST giveaways/entries/remove": {
+      await ensureGiveawaysSchema();
+      const d = z.object({ giveawayId: uuid, entryId: uuid }).parse(body);
+      await pool.query(`DELETE FROM giveaway_entries WHERE id = $1 AND giveaway_id = $2`, [d.entryId, d.giveawayId]);
+      const origin = getRequestOrigin(req);
+      await updateDiscordGiveawayMessage(d.giveawayId, origin).catch(() => null);
+      return J({ ok: true });
+    }
+
+    case "POST giveaways/create": {
+      await ensureGiveawaysSchema();
+      const d = z
+        .object({
+          title: z.string().min(2).max(160),
+          description: z.string().max(2000).default(""),
+          prize_type: z.enum(["product", "custom"]).default("product"),
+          product_id: uuid.nullish(),
+          custom_prize: z.string().max(200).nullish(),
+          winner_count: z.number().int().min(1).max(25).default(1),
+          duration_minutes: z.number().int().min(1).max(43200).default(1440),
+          target_mode: z.enum(["both", "discord", "website"]).default("both"),
+          accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#38e58c"),
+          banner_url: z.string().max(1000).nullish(),
+          require_discord_member: z.boolean().default(false),
+          required_role_id: z.string().max(40).nullish(),
+          bonus_role_id: z.string().max(40).nullish(),
+          bonus_multiplier: z.number().int().min(1).max(10).default(2),
+          min_redeems: z.number().int().min(0).max(100).default(0),
+          auto_deliver_keys: z.boolean().default(true),
+          presetId: uuid.nullish(),
+          webhookUrl: z.string().max(500).nullish(),
+          discord_channel_id: z.string().max(40).nullish(),
+        })
+        .parse(body);
+
+      if (d.prize_type === "product" && !d.product_id) {
+        return J({ error: "Select a product for Product Key prize mode." }, 400);
+      }
+      if (d.prize_type === "custom" && !d.custom_prize?.trim()) {
+        return J({ error: "Enter a custom prize name." }, 400);
+      }
+
+      const endsAt = new Date(Date.now() + d.duration_minutes * 60_000);
+      const {
+        rows: [inserted],
+      } = await pool.query(
+        `INSERT INTO giveaways (
+          title, description, prize_type, product_id, custom_prize, winner_count, target_mode,
+          accent_color, banner_url, require_discord_member, required_role_id, bonus_role_id,
+          bonus_multiplier, min_redeems, auto_deliver_keys, ends_at, created_by
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+        RETURNING *`,
+        [
+          d.title.trim(),
+          d.description.trim(),
+          d.prize_type,
+          d.prize_type === "product" ? d.product_id : null,
+          d.prize_type === "custom" ? d.custom_prize?.trim() : null,
+          d.winner_count,
+          d.target_mode,
+          d.accent_color,
+          d.banner_url?.trim() || null,
+          d.require_discord_member,
+          d.required_role_id?.trim() || null,
+          d.bonus_role_id?.trim() || null,
+          d.bonus_multiplier,
+          d.min_redeems,
+          d.auto_deliver_keys,
+          endsAt.toISOString(),
+          admin.id,
+        ]
+      );
+
+      // Post to Discord if target_mode includes discord
+      if (d.target_mode !== "website") {
+        const origin = getRequestOrigin(req);
+        const cfg = await getDiscordTicketConfig();
+        const { rows: fullRows } = await pool.query(
+          `SELECT g.*, p.name AS product_name FROM giveaways g LEFT JOIN products p ON p.id = g.product_id WHERE g.id = $1`,
+          [inserted.id]
+        );
+        const gwFull = fullRows[0] as GiveawayRow;
+        const payload = buildDiscordGiveawayPayload({ giveaway: gwFull, entryCount: 0, origin });
+
+        let targetWebhook = (d.webhookUrl ?? "").trim();
+        if (d.presetId) {
+          const { rows: pr } = await pool.query(`SELECT webhook_enc FROM discord_webhook_presets WHERE id = $1 LIMIT 1`, [
+            d.presetId,
+          ]);
+          if (pr[0]) targetWebhook = decrypt(pr[0].webhook_enc).trim();
+        }
+
+        try {
+          if (targetWebhook && isValidDiscordWebhookUrl(targetWebhook)) {
+            const sent = await sendInteractiveViaWebhookUrl({
+              webhookUrl: targetWebhook,
+              senderName: "KG Keys Giveaways",
+              origin,
+              payload,
+              hasInteractiveButtons: true,
+              botToken: cfg.resolvedBotToken,
+              applicationId: cfg.application_id,
+            });
+            await pool.query(
+              `UPDATE giveaways SET discord_channel_id = $2, discord_message_id = $3 WHERE id = $1`,
+              [inserted.id, sent.channelId, sent.messageId]
+            );
+          } else if (d.discord_channel_id?.trim() && cfg.resolvedBotToken) {
+            const chId = d.discord_channel_id.trim();
+            const sent = await discordRest<{ id: string }>(cfg.resolvedBotToken, `/channels/${chId}/messages`, {
+              method: "POST",
+              body: payload,
+            });
+            await pool.query(
+              `UPDATE giveaways SET discord_channel_id = $2, discord_message_id = $3 WHERE id = $1`,
+              [inserted.id, chId, sent.id]
+            );
+          }
+        } catch (err) {
+          await pool.query(`DELETE FROM giveaways WHERE id = $1`, [inserted.id]);
+          return J({ error: `Discord post failed: ${(err as Error).message}` }, 400);
+        }
+      }
+
+      return J({ giveaway: inserted }, 201);
+    }
+
+    case "POST giveaways/end": {
+      const { id } = z.object({ id: uuid }).parse(body);
+      const origin = getRequestOrigin(req);
+      const res = await finalizeGiveaway(id, origin);
+      if (!res) return J({ error: "Giveaway is already ended or not found." }, 400);
+      return J(res);
+    }
+
+    case "POST giveaways/reroll": {
+      const d = z.object({ giveawayId: uuid, winnerId: uuid.nullish() }).parse(body);
+      const origin = getRequestOrigin(req);
+      try {
+        const winner = await rerollGiveawayWinner(d.giveawayId, d.winnerId ?? null, origin);
+        return J({ ok: true, winner });
+      } catch (err) {
+        return J({ error: (err as Error).message }, 400);
+      }
+    }
+
+    case "POST giveaways/cancel": {
+      await ensureGiveawaysSchema();
+      const { id } = z.object({ id: uuid }).parse(body);
+      await pool.query(`UPDATE giveaways SET status = 'cancelled', ended_at = now() WHERE id = $1`, [id]);
+      const origin = getRequestOrigin(req);
+      await updateDiscordGiveawayMessage(id, origin).catch(() => null);
+      return J({ ok: true });
+    }
+
+    case "POST giveaways/delete": {
+      await ensureGiveawaysSchema();
+      const { id } = z.object({ id: uuid }).parse(body);
+      await pool.query(`DELETE FROM giveaways WHERE id = $1`, [id]);
       return J({ ok: true });
     }
   }

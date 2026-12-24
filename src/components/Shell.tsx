@@ -16,6 +16,7 @@ import {
   X,
   Wrench,
   ShieldCheck,
+  Gift,
 } from "lucide-react";
 import type { SiteSettings } from "@/lib/settings";
 import { formatCustomerTimestamp, getLocalTzAbbreviation } from "@/lib/timeDisplay";
@@ -24,6 +25,7 @@ const LINKS = [
   { href: "/dashboard", label: "Dashboard", icon: Home },
   { href: "/dashboard/inventory", label: "My Inventory", icon: Package },
   { href: "/dashboard/marketplace", label: "Available Products", icon: ShoppingBag },
+  { href: "/dashboard/giveaways", label: "Giveaways", icon: Gift },
   { href: "/dashboard/orders", label: "Order History", icon: ReceiptText },
   { href: "/dashboard/settings", label: "Account Settings", icon: Settings },
   { href: "/dashboard/support", label: "Support Center", icon: LifeBuoy },

@@ -18,6 +18,7 @@ import {
   Paintbrush,
   Megaphone,
   Ticket,
+  Gift,
 } from "lucide-react";
 import VisualEditor from "./VisualEditor";
 import DeliveryInstructionsEditor from "./DeliveryInstructionsEditor";
@@ -27,6 +28,7 @@ import AdminPagination from "./AdminPagination";
 import AdminSecurityPanel from "./AdminSecurityPanel";
 import DiscordPosterPanel from "./DiscordPosterPanel";
 import DiscordTicketBotPanel from "./DiscordTicketBotPanel";
+import GiveawaysAdminPanel from "./GiveawaysAdminPanel";
 
 async function api(path: string, body?: unknown) {
   const r = await fetch(
@@ -1214,6 +1216,7 @@ const TABS = [
   { id: "alerts", label: "Alerts", icon: Bell },
   { id: "discord", label: "Discord Poster", icon: Megaphone },
   { id: "discord_tickets", label: "Discord Tickets", icon: Ticket },
+  { id: "giveaways", label: "Giveaways", icon: Gift },
   { id: "editor", label: "Visual Website Editor", icon: Paintbrush },
   { id: "settings", label: "Settings", icon: Settings },
 ] as const;
@@ -1317,6 +1320,9 @@ export default function AdminApp({
           )}
           {tab === "discord_tickets" && (
             <DiscordTicketBotPanel api={api} uploadImage={uploadImage} inp={inp} card={card} btn={btn} ghost={ghost} />
+          )}
+          {tab === "giveaways" && (
+            <GiveawaysAdminPanel api={api} uploadImage={uploadImage} inp={inp} card={card} ghost={ghost} />
           )}
           {tab === "editor" && <VisualEditor api={api} uploadImage={uploadImage} />}
           {tab === "settings" && <SettingsAndLogs />}

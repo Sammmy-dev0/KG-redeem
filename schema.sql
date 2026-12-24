@@ -391,3 +391,57 @@ CREATE TABLE IF NOT EXISTS discord_tickets (
   created_at timestamptz NOT NULL DEFAULT now(),
   closed_at timestamptz
 );
+
+CREATE TABLE IF NOT EXISTS giveaways (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  prize_type text NOT NULL DEFAULT 'product' CHECK (prize_type IN ('product', 'custom')),
+  product_id uuid REFERENCES products(id) ON DELETE SET NULL,
+  custom_prize text,
+  winner_count integer NOT NULL DEFAULT 1 CHECK (winner_count >= 1 AND winner_count <= 25),
+  target_mode text NOT NULL DEFAULT 'both' CHECK (target_mode IN ('both', 'discord', 'website')),
+  accent_color text NOT NULL DEFAULT '#38e58c',
+  banner_url text,
+  require_discord_member boolean NOT NULL DEFAULT false,
+  required_role_id text,
+  bonus_role_id text,
+  bonus_multiplier integer NOT NULL DEFAULT 2 CHECK (bonus_multiplier >= 1 AND bonus_multiplier <= 10),
+  min_redeems integer NOT NULL DEFAULT 0,
+  auto_deliver_keys boolean NOT NULL DEFAULT true,
+  discord_channel_id text,
+  discord_message_id text,
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'ended', 'cancelled')),
+  ends_at timestamptz NOT NULL,
+  ended_at timestamptz,
+  created_by uuid REFERENCES admin_users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS giveaway_entries (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  giveaway_id uuid NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE,
+  user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  discord_id text,
+  display_name text NOT NULL,
+  source text NOT NULL DEFAULT 'website' CHECK (source IN ('website', 'discord')),
+  weight integer NOT NULL DEFAULT 1 CHECK (weight >= 1 AND weight <= 10),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS giveaway_entries_gw_user_uniq
+  ON giveaway_entries (giveaway_id, user_id) WHERE user_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS giveaway_entries_gw_discord_uniq
+  ON giveaway_entries (giveaway_id, discord_id) WHERE discord_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS giveaway_winners (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  giveaway_id uuid NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE,
+  entry_id uuid REFERENCES giveaway_entries(id) ON DELETE SET NULL,
+  user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  discord_id text,
+  display_name text NOT NULL,
+  won_key_code text,
+  dm_delivered boolean NOT NULL DEFAULT false,
+  rerolled boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
