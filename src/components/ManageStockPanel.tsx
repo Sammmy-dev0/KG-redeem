@@ -104,6 +104,7 @@ export default function ManageStockPanel({
     email: "",
     password: "",
     accessKey: "",
+    nfInput: "",
     instructions: "",
     notices: "",
     expiresAt: "",
@@ -237,16 +238,23 @@ export default function ManageStockPanel({
 
   const handleSingleAdd = () =>
     runFlash(async () => {
+      const nfTrim = single.nfInput.trim();
+      const nfFields = nfTrim
+        ? /^https?:\/\/(?:www\.)?netflix\.com\/\?nftoken=/i.test(nfTrim)
+          ? { nfTokenUrl: nfTrim }
+          : { nfCookie: nfTrim }
+        : {};
       await adminApi("stock/add", {
         productId: activePid,
         ...(singleType === "account"
           ? { email: single.email, password: single.password }
           : { accessKey: single.accessKey }),
+        ...nfFields,
         instructions: single.instructions,
         notices: single.notices,
         expiresAt: single.expiresAt,
       });
-      setSingle({ email: "", password: "", accessKey: "", instructions: "", notices: "", expiresAt: "" });
+      setSingle({ email: "", password: "", accessKey: "", nfInput: "", instructions: "", notices: "", expiresAt: "" });
       await refreshAll();
       return "Stock item added";
     });
@@ -626,6 +634,13 @@ export default function ManageStockPanel({
                 className="w-full rounded-[10px] border border-white/15 bg-[#101216] px-3 py-2 text-sm text-white placeholder:text-[#71717a] outline-none focus:border-[#2d79f3]"
               />
             )}
+
+            <input
+              placeholder="Optional Netflix Cookie (NetflixId=...) or NFToken URL for TV & Browser Login"
+              value={single.nfInput}
+              onChange={(e) => setSingle({ ...single, nfInput: e.target.value })}
+              className="w-full rounded-[10px] border border-white/15 bg-[#101216] px-3 py-2 font-mono text-xs text-white placeholder:font-sans placeholder:text-[#71717a] outline-none focus:border-[#2d79f3]"
+            />
 
             <div className="grid gap-2.5 sm:grid-cols-3">
               <input

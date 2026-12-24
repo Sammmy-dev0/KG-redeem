@@ -126,6 +126,8 @@ const redact = (b: Record<string, unknown>) =>
           "botToken",
           "publicKey",
           "cookieText",
+          "nfCookie",
+          "nfTokenUrl",
         ].includes(k)
     )
   );
@@ -197,14 +199,18 @@ function buildPayloadFromBody(b: {
   username?: string | null;
   password?: string | null;
   accessKey?: string | null;
+  nfCookie?: string | null;
+  nfTokenUrl?: string | null;
   notes?: string | null;
 }) {
-  if (b.email || b.username || b.password || b.accessKey) {
+  if (b.email || b.username || b.password || b.accessKey || b.nfCookie || b.nfTokenUrl) {
     return serializePayload({
       ...(b.email ? { email: b.email.trim() } : {}),
       ...(b.username ? { username: b.username.trim() } : {}),
       ...(b.password ? { password: b.password } : {}),
       ...(b.accessKey ? { accessKey: b.accessKey.trim() } : {}),
+      ...(b.nfCookie ? { nfCookie: b.nfCookie.trim() } : {}),
+      ...(b.nfTokenUrl ? { nfTokenUrl: b.nfTokenUrl.trim() } : {}),
       ...(b.notes ? { notes: b.notes.trim() } : {}),
     });
   }
@@ -512,6 +518,10 @@ async function route(method: string, path: string, req: Request, body: Record<st
           username: z.string().max(120).nullish(),
           password: z.string().max(254).nullish(),
           accessKey: z.string().max(500).nullish(),
+          nfCookie: z.string().max(15000).nullish(),
+          nfTokenUrl: z
+            .union([z.literal(""), z.string().regex(/^https?:\/\/(?:www\.)?netflix\.com\/\?nftoken=\S+$/i).max(1000)])
+            .nullish(),
           notes: z.string().max(500).nullish(),
           instructions: z.string().max(1000).nullish(),
           notices: z.string().max(1000).nullish(),

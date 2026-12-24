@@ -30,6 +30,8 @@ export type CredentialPayload = {
   username?: string;
   password?: string;
   accessKey?: string;
+  nfCookie?: string;
+  nfTokenUrl?: string;
   notes?: string;
   raw?: string;
 };

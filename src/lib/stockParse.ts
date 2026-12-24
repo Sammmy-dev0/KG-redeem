@@ -11,12 +11,14 @@ export type ParsedStockRow = {
 
 export function normalizePayloadForHash(serialized: string): string {
   const parsed = parsePayload(serialized);
-  if (parsed.email || parsed.username || parsed.password || parsed.accessKey) {
+  if (parsed.email || parsed.username || parsed.password || parsed.accessKey || parsed.nfTokenUrl || parsed.nfCookie) {
     return JSON.stringify({
       email: (parsed.email ?? "").trim().toLowerCase(),
       username: (parsed.username ?? "").trim().toLowerCase(),
       password: parsed.password ?? "",
       accessKey: (parsed.accessKey ?? "").trim(),
+      nfTokenUrl: (parsed.nfTokenUrl ?? "").trim(),
+      nfCookie: (parsed.nfCookie ?? "").trim(),
     });
   }
   return (parsed.raw ?? serialized).trim();
@@ -55,7 +57,11 @@ export function parseStockLines(raw: string): {
     }
 
     let serialized = first;
-    if (first.includes(":") && !first.includes(" ") && !first.startsWith("{")) {
+    if (/^https?:\/\/(?:www\.)?netflix\.com\/\?nftoken=/i.test(first)) {
+      serialized = serializePayload({ nfTokenUrl: first });
+    } else if (/(?:^|[;\s])NetflixId=/i.test(first) && !first.startsWith("{")) {
+      serialized = serializePayload({ nfCookie: first });
+    } else if (first.includes(":") && !first.includes(" ") && !first.startsWith("{")) {
       const [em, ...pwParts] = first.split(":");
       if (em.includes("@") && pwParts.length > 0) {
         serialized = serializePayload({ email: em.trim(), password: pwParts.join(":") });

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Check, ClipboardPaste, Copy, ExternalLink, KeyRound, Sparkles, Trash2, Upload } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, ClipboardPaste, Copy, ExternalLink, KeyRound, PackagePlus, Sparkles, Trash2, Upload } from "lucide-react";
 
 type AdminApiFn = (path: string, body?: unknown) => Promise<any>;
 
@@ -12,6 +12,7 @@ type GeneratedItem = {
   expiresUnix: number | null;
   expiresIso: string | null;
   detectedKeys: string[];
+  rawCookie: string;
   createdAt: string;
 };
 
@@ -46,6 +47,22 @@ export default function NfTokenGeneratorPanel({
   const [result, setResult] = useState<GeneratedItem | null>(null);
   const [history, setHistory] = useState<GeneratedItem[]>([]);
   const [copiedKey, setCopiedKey] = useState("");
+  const [products, setProducts] = useState<{ id: string; name: string; category?: string | null }[]>([]);
+  const [saveProductId, setSaveProductId] = useState("");
+  const [saveCookieToo, setSaveCookieToo] = useState(true);
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [saveMsg, setSaveMsg] = useState("");
+
+  useEffect(() => {
+    api("products")
+      .then((d) => {
+        const list = (d?.rows ?? d?.products ?? []) as { id: string; name: string; category?: string | null }[];
+        setProducts(list);
+        const nf = list.find((p) => /netflix/i.test(`${p.name} ${p.category ?? ""}`));
+        setSaveProductId((nf ?? list[0])?.id ?? "");
+      })
+      .catch(() => {});
+  }, [api]);
 
   async function copyValue(key: string, value: string) {
     try {
@@ -82,8 +99,10 @@ export default function NfTokenGeneratorPanel({
     if (!cookieText.trim() || busy) return;
     setBusy(true);
     setErr("");
+    setSaveMsg("");
     try {
-      const d = await api("nftoken/generate", { cookieText });
+      const submittedCookie = cookieText;
+      const d = await api("nftoken/generate", { cookieText: submittedCookie });
       const entry: GeneratedItem = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         token: d.token,
@@ -91,6 +110,7 @@ export default function NfTokenGeneratorPanel({
         expiresUnix: d.expiresUnix ?? null,
         expiresIso: d.expiresIso ?? null,
         detectedKeys: Array.isArray(d.detectedKeys) ? d.detectedKeys : [],
+        rawCookie: submittedCookie,
         createdAt: new Date().toISOString(),
       };
       setResult(entry);
@@ -99,6 +119,27 @@ export default function NfTokenGeneratorPanel({
       setErr((e as Error)?.message || "Failed to generate NFToken.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleSaveToStock() {
+    if (!result || !saveProductId || saveBusy) return;
+    setSaveBusy(true);
+    setErr("");
+    setSaveMsg("");
+    try {
+      await api("stock/add", {
+        productId: saveProductId,
+        nfTokenUrl: result.loginUrl,
+        ...(saveCookieToo ? { nfCookie: result.rawCookie } : {}),
+        allowDuplicates: false,
+      });
+      const prodName = products.find((p) => p.id === saveProductId)?.name || "product";
+      setSaveMsg(`Saved to "${prodName}" stock! Customers can open NFToken + netflix.com/tv2 in My Inventory.`);
+    } catch (e: unknown) {
+      setErr((e as Error)?.message || "Could not save item to stock.");
+    } finally {
+      setSaveBusy(false);
     }
   }
 
@@ -255,6 +296,52 @@ export default function NfTokenGeneratorPanel({
                         {k} ✓
                       </span>
                     ))}
+                  </div>
+                )}
+
+                {products.length > 0 && (
+                  <div className="space-y-2.5 rounded-[12px] border border-[#ecedec] bg-[#f8f9fa] p-3">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-[#151717]">
+                      <PackagePlus className="h-3.5 w-3.5 text-[#2d79f3]" />
+                      Push to Product Stock (for Customer TV &amp; Browser Login)
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={saveProductId}
+                        onChange={(e) => setSaveProductId(e.target.value)}
+                        className={`${inp} min-w-[180px] flex-1 text-xs`}
+                        aria-label="Target product"
+                      >
+                        {products.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={saveBusy || !saveProductId}
+                        onClick={handleSaveToStock}
+                        className={`${btn} inline-flex items-center gap-1.5 text-xs`}
+                      >
+                        <PackagePlus className="h-3.5 w-3.5" />
+                        {saveBusy ? "Saving…" : "Save to Stock"}
+                      </button>
+                    </div>
+                    <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#6b7280]">
+                      <input
+                        type="checkbox"
+                        checked={saveCookieToo}
+                        onChange={(e) => setSaveCookieToo(e.target.checked)}
+                        className="accent-[#2d79f3]"
+                      />
+                      Keep encrypted cookie attached so customers can refresh expired login links for TV pairing
+                    </label>
+                    {saveMsg && (
+                      <p className="rounded-[8px] border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11.5px] font-medium text-emerald-700">
+                        {saveMsg}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>

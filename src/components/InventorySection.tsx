@@ -5,9 +5,13 @@ import { useRouter } from "next/navigation";
 import {
   Check,
   Copy,
+  ExternalLink,
+  Monitor,
   RefreshCw,
   Send,
   ShieldCheck,
+  Smartphone,
+  Tv,
 } from "lucide-react";
 import { formatCustomerTimestamp, formatResetLabel, getClientTimeZone } from "@/lib/timeDisplay";
 
@@ -33,9 +37,13 @@ type RevealData = {
     username?: string;
     password?: string;
     accessKey?: string;
+    nfTokenUrl?: string;
     notes?: string;
     raw?: string;
   };
+  nfTokenUrl?: string | null;
+  canRefreshNfToken?: boolean;
+  hasTvLogin?: boolean;
   instructions: string | null;
   instructionsHtml?: string | null;
   notices: string | null;
@@ -70,7 +78,7 @@ function formatInlineDeliverable(reveal: RevealData): string {
       ? `${c.username}:${c.password}`
       : [c.email, c.username, c.password].filter(Boolean).join(":");
 
-  const parts = [auth, c.accessKey, c.notes].filter(
+  const parts = [auth, c.accessKey, c.nfTokenUrl, c.notes].filter(
     (part): part is string => Boolean(part && part.trim())
   );
   return parts.length ? parts.join(" | ") : reveal.payload;
@@ -95,6 +103,9 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
   const [transferNote, setTransferNote] = useState<Record<string, string>>({});
   const [transferringId, setTransferringId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Record<string, { msg: string; err?: boolean }>>({});
+  const [deviceTabs, setDeviceTabs] = useState<Record<string, "tv" | "pc" | "mobile">>({});
+  const [nfLinks, setNfLinks] = useState<Record<string, { url: string; expiresIso?: string | null }>>({});
+  const [nfRefreshingId, setNfRefreshingId] = useState<string | null>(null);
 
   const fetchDetail = useCallback(async (orderId: string) => {
     try {
@@ -180,6 +191,32 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
       [orderId]: { msg: `New account delivered (${d.remaining} change(s) left today).` },
     }));
     await load();
+  }
+
+  async function handleRefreshNfToken(orderId: string) {
+    if (nfRefreshingId) return;
+    setNfRefreshingId(orderId);
+    const r = await fetch(`/api/inventory/${orderId}/nftoken`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+    const d = await r.json().catch(() => ({}));
+    setNfRefreshingId(null);
+    if (!r.ok || !d.loginUrl) {
+      setFeedback((prev) => ({
+        ...prev,
+        [orderId]: { msg: d.error ?? "Could not generate fresh Netflix login link.", err: true },
+      }));
+      return;
+    }
+    setNfLinks((prev) => ({
+      ...prev,
+      [orderId]: { url: d.loginUrl, expiresIso: d.expiresIso ?? null },
+    }));
+    setFeedback((prev) => ({
+      ...prev,
+      [orderId]: { msg: "Fresh Netflix login link ready — click Open Netflix Login, then open netflix.com/tv2." },
+    }));
   }
 
   async function handleTransfer(e: React.FormEvent, orderId: string) {
@@ -380,6 +417,259 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
                         </div>
                       )}
                     </div>
+
+                    {/* Guided TV & Device Login (when Netflix product or NFToken / session cookie is attached) */}
+                    {reveal?.hasTvLogin && (() => {
+                      const activeTab = deviceTabs[it.id] ?? "tv";
+                      const activeNfUrl = nfLinks[it.id]?.url || reveal.nfTokenUrl || null;
+                      const activeNfExp = nfLinks[it.id]?.expiresIso || null;
+                      const isRefreshingNf = nfRefreshingId === it.id;
+
+                      return (
+                        <div className="rounded-2xl border border-white/10 bg-[var(--vault-bg)] p-3.5 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--vault-accent)]">
+                              <Tv className="h-4 w-4" /> TV &amp; Device Sign-In
+                            </p>
+                            <div className="inline-flex rounded-xl border border-white/10 bg-[var(--vault-secondary)] p-1 text-xs">
+                              {(
+                                [
+                                  { id: "tv", label: "TV (tv2)", icon: Tv },
+                                  { id: "pc", label: "PC / Browser", icon: Monitor },
+                                  { id: "mobile", label: "Mobile", icon: Smartphone },
+                                ] as const
+                              ).map((t) => {
+                                const Icon = t.icon;
+                                const sel = activeTab === t.id;
+                                return (
+                                  <button
+                                    key={t.id}
+                                    type="button"
+                                    onClick={() => setDeviceTabs((prev) => ({ ...prev, [it.id]: t.id }))}
+                                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition ${
+                                      sel
+                                        ? "bg-[var(--vault-accent)] text-[#071B10] font-semibold"
+                                        : "text-[#A5B5A9] hover:text-white"
+                                    }`}
+                                  >
+                                    <Icon className="h-3.5 w-3.5" />
+                                    <span>{t.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {activeTab === "tv" && (
+                            <div className="space-y-3 text-xs leading-relaxed text-[#A5B5A9]">
+                              <ol className="list-decimal space-y-1.5 pl-4 text-white/90">
+                                <li>
+                                  <strong>Sign in on this browser first:</strong>{" "}
+                                  {activeNfUrl
+                                    ? "Click Open Netflix Login below to automatically sign into Netflix in your browser."
+                                    : reveal.canRefreshNfToken
+                                      ? "Click Generate Login Link below to sign into Netflix in your browser."
+                                      : "Sign in at netflix.com using the credentials above."}
+                                </li>
+                                <li>
+                                  <strong>Get your TV pairing code:</strong> Open Netflix on your Smart TV → select{" "}
+                                  <span className="font-semibold text-white">Sign In</span> (or{" "}
+                                  <span className="font-semibold text-white">Sign in on Web</span>) to show the TV code.
+                                </li>
+                                <li>
+                                  <strong>Pair your TV:</strong> In the same signed-in browser, click{" "}
+                                  <span className="font-semibold text-white">Open netflix.com/tv2</span> below and enter the code shown on your TV.
+                                </li>
+                              </ol>
+
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                {activeNfUrl ? (
+                                  <a
+                                    href={activeNfUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--vault-accent)] px-3.5 py-2 text-xs font-semibold text-[#071B10] transition hover:brightness-110"
+                                  >
+                                    1. Open Netflix Login <ExternalLink className="h-3.5 w-3.5" />
+                                  </a>
+                                ) : reveal.canRefreshNfToken ? (
+                                  <button
+                                    type="button"
+                                    disabled={isRefreshingNf}
+                                    onClick={() => handleRefreshNfToken(it.id)}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--vault-accent)] px-3.5 py-2 text-xs font-semibold text-[#071B10] transition hover:brightness-110 disabled:opacity-50"
+                                  >
+                                    <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingNf ? "animate-spin" : ""}`} />
+                                    {isRefreshingNf ? "Generating…" : "1. Generate Netflix Login"}
+                                  </button>
+                                ) : (
+                                  <a
+                                    href="https://www.netflix.com/login"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-white transition hover:border-[var(--vault-accent)]/60"
+                                  >
+                                    1. Open netflix.com/login <ExternalLink className="h-3.5 w-3.5" />
+                                  </a>
+                                )}
+
+                                <a
+                                  href="https://www.netflix.com/tv2"
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-white transition hover:border-[var(--vault-accent)]/60"
+                                >
+                                  2. Open netflix.com/tv2 <ExternalLink className="h-3.5 w-3.5" />
+                                </a>
+
+                                {reveal.canRefreshNfToken && activeNfUrl && (
+                                  <button
+                                    type="button"
+                                    disabled={isRefreshingNf}
+                                    onClick={() => handleRefreshNfToken(it.id)}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 px-3 py-2 text-xs font-medium text-[#A5B5A9] hover:text-white disabled:opacity-50"
+                                  >
+                                    <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingNf ? "animate-spin" : ""}`} />
+                                    {isRefreshingNf ? "Refreshing…" : "Refresh Link"}
+                                  </button>
+                                )}
+
+                                {activeNfUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() => copyVal(`${it.id}-nf`, activeNfUrl)}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 px-3 py-2 text-xs font-medium text-white hover:bg-white/5"
+                                  >
+                                    {copiedId === `${it.id}-nf` ? (
+                                      <Check className="h-3.5 w-3.5 text-[var(--vault-accent)]" />
+                                    ) : (
+                                      <Copy className="h-3.5 w-3.5" />
+                                    )}
+                                    {copiedId === `${it.id}-nf` ? "Copied Link" : "Copy Login Link"}
+                                  </button>
+                                )}
+                              </div>
+                              {activeNfExp && (
+                                <p className="text-[11px] text-[#A5B5A9]">
+                                  Fresh login link valid until {new Date(activeNfExp).toLocaleString()}
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          {activeTab === "pc" && (
+                            <div className="space-y-2.5 text-xs leading-relaxed text-[#A5B5A9]">
+                              <p className="text-white/90">
+                                Use the direct NFToken browser link to sign straight into your desktop browser, or sign in with the credentials above.
+                              </p>
+                              <div className="flex flex-wrap items-center gap-2">
+                                {activeNfUrl ? (
+                                  <>
+                                    <a
+                                      href={activeNfUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--vault-accent)] px-3.5 py-2 text-xs font-semibold text-[#071B10] transition hover:brightness-110"
+                                    >
+                                      Open Netflix <ExternalLink className="h-3.5 w-3.5" />
+                                    </a>
+                                    <button
+                                      type="button"
+                                      onClick={() => copyVal(`${it.id}-nf-pc`, activeNfUrl)}
+                                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 px-3 py-2 text-xs font-medium text-white hover:bg-white/5"
+                                    >
+                                      {copiedId === `${it.id}-nf-pc` ? (
+                                        <Check className="h-3.5 w-3.5 text-[var(--vault-accent)]" />
+                                      ) : (
+                                        <Copy className="h-3.5 w-3.5" />
+                                      )}
+                                      {copiedId === `${it.id}-nf-pc` ? "Copied" : "Copy Login URL"}
+                                    </button>
+                                  </>
+                                ) : reveal.canRefreshNfToken ? (
+                                  <button
+                                    type="button"
+                                    disabled={isRefreshingNf}
+                                    onClick={() => handleRefreshNfToken(it.id)}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--vault-accent)] px-3.5 py-2 text-xs font-semibold text-[#071B10]"
+                                  >
+                                    <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingNf ? "animate-spin" : ""}`} />
+                                    {isRefreshingNf ? "Generating…" : "Generate Browser Login Link"}
+                                  </button>
+                                ) : (
+                                  <a
+                                    href="https://www.netflix.com/login"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--vault-accent)] px-3.5 py-2 text-xs font-semibold text-[#071B10]"
+                                  >
+                                    Open netflix.com <ExternalLink className="h-3.5 w-3.5" />
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {activeTab === "mobile" && (
+                            <div className="space-y-2.5 text-xs leading-relaxed text-[#A5B5A9]">
+                              <ol className="list-decimal space-y-1 pl-4 text-white/90">
+                                <li>
+                                  <strong>Android / iPhone:</strong> Copy or tap the login URL below in Safari or Chrome (avoid in-app browsers if redirected).
+                                </li>
+                                <li>
+                                  To pair a TV from your phone, sign in with the link first, then open{" "}
+                                  <a
+                                    href="https://www.netflix.com/tv2"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-[var(--vault-link,var(--vault-accent))] underline"
+                                  >
+                                    netflix.com/tv2
+                                  </a>{" "}
+                                  in the same mobile browser.
+                                </li>
+                              </ol>
+                              <div className="flex flex-wrap items-center gap-2">
+                                {activeNfUrl ? (
+                                  <>
+                                    <a
+                                      href={activeNfUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--vault-accent)] px-3.5 py-2 text-xs font-semibold text-[#071B10]"
+                                    >
+                                      Open Netflix <ExternalLink className="h-3.5 w-3.5" />
+                                    </a>
+                                    <button
+                                      type="button"
+                                      onClick={() => copyVal(`${it.id}-nf-mob`, activeNfUrl)}
+                                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 px-3 py-2 text-xs font-medium text-white hover:bg-white/5"
+                                    >
+                                      {copiedId === `${it.id}-nf-mob` ? (
+                                        <Check className="h-3.5 w-3.5 text-[var(--vault-accent)]" />
+                                      ) : (
+                                        <Copy className="h-3.5 w-3.5" />
+                                      )}
+                                      {copiedId === `${it.id}-nf-mob` ? "Copied" : "Copy Link"}
+                                    </button>
+                                  </>
+                                ) : reveal.canRefreshNfToken ? (
+                                  <button
+                                    type="button"
+                                    disabled={isRefreshingNf}
+                                    onClick={() => handleRefreshNfToken(it.id)}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--vault-accent)] px-3.5 py-2 text-xs font-semibold text-[#071B10]"
+                                  >
+                                    <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingNf ? "animate-spin" : ""}`} />
+                                    {isRefreshingNf ? "Generating…" : "Generate Mobile Login Link"}
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* Instructions Section (Blank unless Admin sets Delivery Instructions in Product Settings) */}
                     <div className="rounded-2xl border border-white/10 bg-[var(--vault-bg)]/70 p-3.5">

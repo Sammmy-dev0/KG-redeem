@@ -4,6 +4,7 @@ import { pool } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { decrypt, parsePayload } from "@/lib/crypto";
 import { interpolatePlaceholders } from "@/lib/delivery";
+import { inspectNfTokenCredentials } from "@/lib/nftoken";
 import { DAILY_LIMIT, replacementsLeft } from "@/lib/replace";
 
 /** Decrypts a single delivered inventory item strictly for the owning customer. */
@@ -17,7 +18,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const {
     rows: [row],
   } = await pool.query(
-    `SELECT o.id, o.delivery_status, o.created_at, p.name, p.delivery_instructions, p.transferable, p.transfer_rules,
+    `SELECT o.id, o.delivery_status, o.created_at, p.name, p.category, p.delivery_instructions, p.transferable, p.transfer_rules,
             u.username, u.email,
             i.payload_enc, i.instructions, i.notices, i.status AS account_status, i.assigned_at, i.expires_at
        FROM orders o
@@ -30,7 +31,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const decrypted = decrypt(row.payload_enc);
-  const credentials = parsePayload(decrypted);
+  const rawCredentials = parsePayload(decrypted);
+  const { safeCredentials, nfTokenUrl, canRefreshNfToken, hasTvLogin } = inspectNfTokenCredentials(
+    rawCredentials,
+    { name: row.name, category: row.category }
+  );
   const remaining = await replacementsLeft(user.id);
 
   const ctx = {
@@ -43,8 +48,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       day: "numeric",
       year: "numeric",
     }),
-    credentialsEmail: credentials.email || credentials.username || "",
-    credentialsKey: credentials.accessKey || credentials.raw || "",
+    credentialsEmail: safeCredentials.email || safeCredentials.username || "",
+    credentialsKey: safeCredentials.accessKey || nfTokenUrl || safeCredentials.raw || "",
   };
   const productInstrHtml = row.delivery_instructions ? interpolatePlaceholders(row.delivery_instructions, ctx) : "";
   const itemInstrHtml = row.instructions ? interpolatePlaceholders(row.instructions, ctx) : "";
@@ -54,8 +59,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
   return NextResponse.json(
     {
-      payload: decrypted,
-      credentials,
+      payload: safeCredentials.raw ?? "",
+      credentials: safeCredentials,
+      nfTokenUrl,
+      canRefreshNfToken,
+      hasTvLogin,
       instructions: row.instructions,
       instructionsHtml,
       notices: row.notices,

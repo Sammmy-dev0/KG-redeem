@@ -217,3 +217,45 @@ export async function generateNfTokenFromRaw(rawText: string): Promise<NfTokenRe
   }
   return fetchNfToken(cookieDict);
 }
+
+const NFTOKEN_URL_RE = /https?:\/\/(?:www\.)?netflix\.com\/\?nftoken=[^\s"'<>]+/i;
+
+/** Sanitizes credentials for customer responses so raw Netflix cookies are never leaked. */
+export function inspectNfTokenCredentials(
+  credentials: {
+    email?: string;
+    username?: string;
+    password?: string;
+    accessKey?: string;
+    nfCookie?: string;
+    nfTokenUrl?: string;
+    notes?: string;
+    raw?: string;
+  },
+  productMeta?: { name?: string | null; category?: string | null }
+) {
+  const rawCookie = (credentials.nfCookie ?? "").trim();
+  const rawHasCookie = /(?:^|[;\s])NetflixId=/i.test(credentials.raw ?? "");
+  const cookieSource = rawCookie || (rawHasCookie ? (credentials.raw ?? "").trim() : "");
+
+  const explicitUrl = (credentials.nfTokenUrl ?? "").trim();
+  const accessKeyMatch = (credentials.accessKey ?? "").match(NFTOKEN_URL_RE)?.[0] ?? "";
+  const rawUrlMatch = (credentials.raw ?? "").match(NFTOKEN_URL_RE)?.[0] ?? "";
+  const nfTokenUrl =
+    (NFTOKEN_URL_RE.test(explicitUrl) ? explicitUrl : "") || accessKeyMatch || rawUrlMatch || null;
+
+  const isNetflixProduct = /netflix/i.test(`${productMeta?.name ?? ""} ${productMeta?.category ?? ""}`);
+  const safeCredentials = {
+    ...credentials,
+    nfCookie: undefined,
+    raw: rawHasCookie ? "[Netflix Session Linked — Use TV / Device Login]" : credentials.raw,
+  };
+
+  return {
+    safeCredentials,
+    cookieSource,
+    nfTokenUrl,
+    canRefreshNfToken: Boolean(cookieSource),
+    hasTvLogin: Boolean(nfTokenUrl || cookieSource || isNetflixProduct),
+  };
+}

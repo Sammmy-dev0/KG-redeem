@@ -761,4 +761,38 @@ describe("nftoken generator helpers", async () => {
     expect(buildNfTokenLink("ABC123TOKEN")).toBe("https://netflix.com/?nftoken=ABC123TOKEN");
     await expect(fetchNfToken({ SecureNetflixId: "onlySec" })).rejects.toThrow(/Missing required cookie: NetflixId/);
   });
+
+  it("strips sensitive nfCookie before exposing inventory credentials while enabling TV Login", async () => {
+    const { inspectNfTokenCredentials } = await import("@/lib/nftoken");
+    const sanitized = inspectNfTokenCredentials(
+      {
+        nfCookie: "NetflixId=v%3Dsecretcookie123; SecureNetflixId=sec",
+        nfTokenUrl: "https://netflix.com/?nftoken=TOK999",
+      },
+      { name: "Netflix Premium 4K", category: "Streaming" }
+    );
+    expect(sanitized.safeCredentials.nfCookie).toBeUndefined();
+    expect(sanitized.nfTokenUrl).toBe("https://netflix.com/?nftoken=TOK999");
+    expect(sanitized.canRefreshNfToken).toBe(true);
+    expect(sanitized.hasTvLogin).toBe(true);
+
+    const nonNetflix = inspectNfTokenCredentials(
+      { email: "buyer@example.com", password: "pw" },
+      { name: "Spotify Duo", category: "Music" }
+    );
+    expect(nonNetflix.hasTvLogin).toBe(false);
+    expect(nonNetflix.canRefreshNfToken).toBe(false);
+  });
+
+  it("parses NFToken URLs and NetflixId lines distinctly during bulk stock import", async () => {
+    const { parseStockLines } = await import("@/lib/stockParse");
+    const res = parseStockLines(
+      [
+        "https://netflix.com/?nftoken=TOKEN_ONE",
+        "https://netflix.com/?nftoken=TOKEN_TWO",
+        "NetflixId=cookieAlpha",
+      ].join("\n")
+    );
+    expect(res.uniqueRows).toHaveLength(3);
+  });
 });
