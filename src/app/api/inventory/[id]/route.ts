@@ -5,6 +5,7 @@ import { getSessionUser } from "@/lib/auth";
 import { decrypt, parsePayload } from "@/lib/crypto";
 import { interpolatePlaceholders } from "@/lib/delivery";
 import { inspectNfTokenCredentials } from "@/lib/nftoken";
+import { ensureProductPurchaseSchema } from "@/lib/products";
 import { DAILY_LIMIT, replacementsLeft } from "@/lib/replace";
 
 /** Decrypts a single delivered inventory item strictly for the owning customer. */
@@ -15,10 +16,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const id = z.string().uuid().safeParse((await params).id);
   if (!id.success) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
+  await ensureProductPurchaseSchema();
+
   const {
     rows: [row],
   } = await pool.query(
     `SELECT o.id, o.delivery_status, o.created_at, p.name, p.category, p.delivery_instructions, p.transferable, p.transfer_rules,
+            p.walkthrough_android_url, p.walkthrough_ios_url,
             u.username, u.email,
             i.payload_enc, i.instructions, i.notices, i.status AS account_status, i.assigned_at, i.expires_at
        FROM orders o
@@ -64,6 +68,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       nfTokenUrl,
       canRefreshNfToken,
       hasTvLogin,
+      walkthroughAndroidUrl: row.walkthrough_android_url ?? null,
+      walkthroughIosUrl: row.walkthrough_ios_url ?? null,
       instructions: row.instructions,
       instructionsHtml,
       notices: row.notices,

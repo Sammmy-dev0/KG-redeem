@@ -2,16 +2,17 @@ import { pool } from "./db";
 
 let productSchemaPromise: Promise<void> | null = null;
 
-/** Ensure optional purchase_url column exists on products table. */
+/** Ensure optional purchase_url & walkthrough video columns exist on products table. */
 export function ensureProductPurchaseSchema() {
   if (!productSchemaPromise) {
-    productSchemaPromise = pool
-      .query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS purchase_url text`)
-      .then(() => undefined)
-      .catch((err) => {
-        productSchemaPromise = null;
-        throw err;
-      });
+    productSchemaPromise = (async () => {
+      await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS purchase_url text`);
+      await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS walkthrough_android_url text`);
+      await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS walkthrough_ios_url text`);
+    })().catch((err) => {
+      productSchemaPromise = null;
+      throw err;
+    });
   }
   return productSchemaPromise;
 }

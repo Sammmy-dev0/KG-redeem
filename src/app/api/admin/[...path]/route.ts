@@ -165,6 +165,12 @@ const productSchema = z.object({
         return z.NEVER;
       }
     }),
+  walkthrough_android_url: z
+    .union([z.literal(""), z.string().regex(/^https?:\/\/\S+$/i).max(500)])
+    .nullish(),
+  walkthrough_ios_url: z
+    .union([z.literal(""), z.string().regex(/^https?:\/\/\S+$/i).max(500)])
+    .nullish(),
 });
 
 const KEYS_BASE_SQL = `SELECT * FROM (
@@ -299,8 +305,8 @@ async function route(method: string, path: string, req: Request, body: Record<st
       const {
         rows: [p],
       } = await pool.query(
-        `INSERT INTO products (slug, name, description, category, logo_url, price_cents, visible, available, daily_replacement_limit, transferable, transfer_rules, delivery_instructions, delivery_order, low_stock_threshold, purchase_url)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+        `INSERT INTO products (slug, name, description, category, logo_url, price_cents, visible, available, daily_replacement_limit, transferable, transfer_rules, delivery_instructions, delivery_order, low_stock_threshold, purchase_url, walkthrough_android_url, walkthrough_ios_url)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
         [
           slug,
           d.name,
@@ -317,6 +323,8 @@ async function route(method: string, path: string, req: Request, body: Record<st
           d.delivery_order,
           d.low_stock_threshold,
           d.purchase_url ?? null,
+          d.walkthrough_android_url || null,
+          d.walkthrough_ios_url || null,
         ]
       );
       return J({ id: p.id }, 201);

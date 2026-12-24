@@ -203,6 +203,8 @@ const blankProduct = {
   delivery_order: "fifo",
   low_stock_threshold: 5,
   purchase_url: "",
+  walkthrough_android_url: "",
+  walkthrough_ios_url: "",
 };
 
 function Products() {
@@ -250,6 +252,8 @@ function Products() {
       delivery_order: p.delivery_order ?? "fifo",
       low_stock_threshold: p.low_stock_threshold ?? 5,
       purchase_url: p.purchase_url ?? "",
+      walkthrough_android_url: p.walkthrough_android_url ?? "",
+      walkthrough_ios_url: p.walkthrough_ios_url ?? "",
       price: p.price_cents == null ? "" : p.price_cents / 100,
     });
   };
@@ -326,6 +330,18 @@ function Products() {
             placeholder="Buy Key Link — Discord, Telegram, Store URL, WhatsApp, or /path (optional)"
             value={f.purchase_url}
             onChange={(e) => set("purchase_url", e.target.value)}
+          />
+          <input
+            className={inp}
+            placeholder="Mobile Walkthrough Video URL — Android MP4/link (optional)"
+            value={f.walkthrough_android_url}
+            onChange={(e) => set("walkthrough_android_url", e.target.value)}
+          />
+          <input
+            className={inp}
+            placeholder="Mobile Walkthrough Video URL — iOS MP4/link (optional)"
+            value={f.walkthrough_ios_url}
+            onChange={(e) => set("walkthrough_ios_url", e.target.value)}
           />
         </div>
 

@@ -148,6 +148,16 @@ export function buildNfTokenLink(token: string): string {
   return `https://netflix.com/?nftoken=${token}`;
 }
 
+/** Transforms a base NFToken URL into desktop (/account) or mobile app handoff (/unsupported) path without altering token encoding. */
+export function formatDeviceNfTokenUrl(rawUrl: string, target: "pc" | "mobile"): string {
+  const s = (rawUrl ?? "").trim();
+  if (!s) return s;
+  const match = s.match(/^https?:\/\/(?:www\.)?netflix\.com(?:\/[^?]*)?\?nftoken=([^\s#]+)/i);
+  if (!match) return s;
+  const path = target === "mobile" ? "/unsupported" : "/account";
+  return `https://www.netflix.com${path}?nftoken=${match[1]}`;
+}
+
 export type NfTokenResult = {
   token: string;
   loginUrl: string;

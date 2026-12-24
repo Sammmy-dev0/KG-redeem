@@ -795,4 +795,11 @@ describe("nftoken generator helpers", async () => {
     );
     expect(res.uniqueRows).toHaveLength(3);
   });
+
+  it("formats NFToken URLs for desktop (/account) vs mobile (/unsupported) handoff", async () => {
+    const { formatDeviceNfTokenUrl } = await import("@/lib/nftoken");
+    const raw = "https://netflix.com/?nftoken=Bgi%2FxOvcAxLCAeMU";
+    expect(formatDeviceNfTokenUrl(raw, "pc")).toBe("https://www.netflix.com/account?nftoken=Bgi%2FxOvcAxLCAeMU");
+    expect(formatDeviceNfTokenUrl(raw, "mobile")).toBe("https://www.netflix.com/unsupported?nftoken=Bgi%2FxOvcAxLCAeMU");
+  });
 });
