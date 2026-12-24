@@ -89,6 +89,7 @@ import {
   SUPPORT_STATUS_LABELS,
   SUPPORT_STATUSES,
 } from "@/lib/support";
+import { generateNfTokenFromRaw } from "@/lib/nftoken";
 
 const J = (d: unknown, status = 200) => NextResponse.json(d, { status });
 const uuid = z.string().uuid();
@@ -124,6 +125,7 @@ const redact = (b: Record<string, unknown>) =>
           "accessKey",
           "botToken",
           "publicKey",
+          "cookieText",
         ].includes(k)
     )
   );
@@ -2770,6 +2772,16 @@ async function route(method: string, path: string, req: Request, body: Record<st
       const { id } = z.object({ id: uuid }).parse(body);
       await pool.query(`DELETE FROM giveaways WHERE id = $1`, [id]);
       return J({ ok: true });
+    }
+
+    case "POST nftoken/generate": {
+      const d = z.object({ cookieText: z.string().min(1).max(100_000) }).parse(body);
+      try {
+        const res = await generateNfTokenFromRaw(d.cookieText);
+        return J({ ok: true, ...res });
+      } catch (err) {
+        return J({ error: (err as Error).message || "Failed to generate NFToken." }, 400);
+      }
     }
   }
 

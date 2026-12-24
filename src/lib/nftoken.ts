@@ -1,0 +1,219 @@
+const NETFLIX_TOKEN_API_URL = "https://ios.prod.ftl.netflix.com/iosui/user/15.48";
+
+const QUERY_PARAMS: Record<string, string> = {
+  appVersion: "15.48.1",
+  config:
+    '{"gamesInTrailersEnabled":"false","isTrailersEvidenceEnabled":"false","cdsMyListSortEnabled":"true","kidsBillboardEnabled":"true","addHorizontalBoxArtToVideoSummariesEnabled":"false","skOverlayTestEnabled":"false","homeFeedTestTVMovieListsEnabled":"false","baselineOnIpadEnabled":"true","trailersVideoIdLoggingFixEnabled":"true","postPlayPreviewsEnabled":"false","bypassContextualAssetsEnabled":"false","roarEnabled":"false","useSeason1AltLabelEnabled":"false","disableCDSSearchPaginationSectionKinds":["searchVideoCarousel"],"cdsSearchHorizontalPaginationEnabled":"true","searchPreQueryGamesEnabled":"true","kidsMyListEnabled":"true","billboardEnabled":"true","useCDSGalleryEnabled":"true","contentWarningEnabled":"true","videosInPopularGamesEnabled":"true","avifFormatEnabled":"false","sharksEnabled":"true"}',
+  device_type: "NFAPPL-02-",
+  esn: "NFAPPL-02-IPHONE8%3D1-PXA-02026U9VV5O8AUKEAEO8PUJETCGDD4PQRI9DEB3MDLEMD0EACM4CS78LMD334MN3MQ3NMJ8SU9O9MVGS6BJCURM1PH1MUTGDPF4S4200",
+  idiom: "phone",
+  iosVersion: "15.8.5",
+  isTablet: "false",
+  languages: "en-US",
+  locale: "en-US",
+  maxDeviceWidth: "375",
+  model: "saget",
+  modelType: "IPHONE8-1",
+  odpAware: "true",
+  path: '["account","token","default"]',
+  pathFormat: "graph",
+  pixelDensity: "2.0",
+  progressive: "false",
+  responseFormat: "json",
+};
+
+const BASE_HEADERS: Record<string, string> = {
+  "User-Agent": "Argo/15.48.1 (iPhone; iOS 15.8.5; Scale/2.00)",
+  "x-netflix.request.attempt": "1",
+  "x-netflix.request.client.user.guid": "A4CS633D7VCBPE2GPK2HL4EKOE",
+  "x-netflix.context.profile-guid": "A4CS633D7VCBPE2GPK2HL4EKOE",
+  "x-netflix.request.routing": '{"path":"/nq/mobile/nqios/~15.48.0/user","control_tag":"iosui_argo"}',
+  "x-netflix.context.app-version": "15.48.1",
+  "x-netflix.argo.translated": "true",
+  "x-netflix.context.form-factor": "phone",
+  "x-netflix.context.sdk-version": "2012.4",
+  "x-netflix.client.appversion": "15.48.1",
+  "x-netflix.context.max-device-width": "375",
+  "x-netflix.context.ab-tests": "",
+  "x-netflix.tracing.cl.useractionid": "4DC655F2-9C3C-4343-8229-CA1B003C3053",
+  "x-netflix.client.type": "argo",
+  "x-netflix.client.ftl.esn":
+    "NFAPPL-02-IPHONE8=1-PXA-02026U9VV5O8AUKEAEO8PUJETCGDD4PQRI9DEB3MDLEMD0EACM4CS78LMD334MN3MQ3NMJ8SU9O9MVGS6BJCURM1PH1MUTGDPF4S4200",
+  "x-netflix.context.locales": "en-US",
+  "x-netflix.context.top-level-uuid": "90AFE39F-ADF1-4D8A-B33E-528730990FE3",
+  "x-netflix.client.iosversion": "15.8.5",
+  "accept-language": "en-US;q=1",
+  "x-netflix.argo.abtests": "",
+  "x-netflix.context.os-version": "15.8.5",
+  "x-netflix.request.client.context": '{"appState":"foreground"}',
+  "x-netflix.context.ui-flavor": "argo",
+  "x-netflix.argo.nfnsm": "9",
+  "x-netflix.context.pixel-density": "2.0",
+  "x-netflix.request.toplevel.uuid": "90AFE39F-ADF1-4D8A-B33E-528730990FE3",
+  "x-netflix.request.client.timezoneid": "Asia/Dhaka",
+};
+
+export const COOKIE_KEYS = ["NetflixId", "SecureNetflixId", "nfvdid", "OptanonConsent"] as const;
+export const REQUIRED_COOKIE = "NetflixId";
+
+function decodeCookieValue(value: string): string {
+  if (value.includes("%")) {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  }
+  return value;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Parse Netscape cookies.txt, JSON array/object exports, or raw `NetflixId=...` header strings. */
+export function extractCookieDict(rawText: string): Record<string, string> {
+  const cookieDict: Record<string, string> = {};
+  const text = (rawText ?? "").trim();
+  if (!text) return cookieDict;
+
+  // 1. Netscape format (tab-separated, 7+ fields: name at index 5, value at index 6)
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const parts = line.split("\t");
+    if (parts.length >= 7 && parts[5] && parts[6] !== undefined) {
+      if ((COOKIE_KEYS as readonly string[]).includes(parts[5])) {
+        cookieDict[parts[5]] = decodeCookieValue(parts[6]);
+      }
+    }
+  }
+
+  // 2. JSON export (Cookie-Editor array, flat dict, or { cookies: [...] })
+  let parsedJson: unknown = null;
+  try {
+    parsedJson = JSON.parse(text);
+  } catch {
+    parsedJson = null;
+  }
+
+  if (Array.isArray(parsedJson)) {
+    for (const item of parsedJson) {
+      if (!item || typeof item !== "object") continue;
+      const name = (item as { name?: unknown }).name;
+      const value = (item as { value?: unknown }).value;
+      if (typeof name === "string" && (COOKIE_KEYS as readonly string[]).includes(name) && typeof value === "string") {
+        cookieDict[name] = decodeCookieValue(value);
+      }
+    }
+  } else if (parsedJson && typeof parsedJson === "object") {
+    const obj = parsedJson as Record<string, unknown>;
+    if (COOKIE_KEYS.some((k) => k in obj)) {
+      for (const key of COOKIE_KEYS) {
+        const val = obj[key];
+        if (typeof val === "string" && val) {
+          cookieDict[key] = decodeCookieValue(val);
+        }
+      }
+    } else if (Array.isArray(obj.cookies)) {
+      for (const item of obj.cookies) {
+        if (!item || typeof item !== "object") continue;
+        const name = (item as { name?: unknown }).name;
+        const value = (item as { value?: unknown }).value;
+        if (
+          typeof name === "string" &&
+          (COOKIE_KEYS as readonly string[]).includes(name) &&
+          typeof value === "string"
+        ) {
+          cookieDict[name] = decodeCookieValue(value);
+        }
+      }
+    }
+  }
+
+  // 3. Raw HTTP Cookie header or inline key=value pairs
+  for (const key of COOKIE_KEYS) {
+    if (cookieDict[key]) continue;
+    const regex = new RegExp(`(?<!\\w)${escapeRegExp(key)}=([^;,\\s]+)`);
+    const match = text.match(regex);
+    if (match?.[1]) {
+      cookieDict[key] = decodeCookieValue(match[1]);
+    }
+  }
+
+  return cookieDict;
+}
+
+export function buildNfTokenLink(token: string): string {
+  return `https://netflix.com/?nftoken=${token}`;
+}
+
+export type NfTokenResult = {
+  token: string;
+  loginUrl: string;
+  expiresUnix: number | null;
+  expiresIso: string | null;
+  detectedKeys: string[];
+};
+
+export async function fetchNfToken(cookieDict: Record<string, string>): Promise<NfTokenResult> {
+  const netflixId = cookieDict[REQUIRED_COOKIE];
+  if (!netflixId) {
+    throw new Error(`Missing required cookie: ${REQUIRED_COOKIE}`);
+  }
+
+  const url = new URL(NETFLIX_TOKEN_API_URL);
+  for (const [k, v] of Object.entries(QUERY_PARAMS)) {
+    url.searchParams.set(k, v);
+  }
+
+  const headers: Record<string, string> = {
+    ...BASE_HEADERS,
+    Cookie: `NetflixId=${netflixId}`,
+  };
+
+  const res = await fetch(url.toString(), {
+    method: "GET",
+    headers,
+    signal: AbortSignal.timeout(30_000),
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    throw new Error(`Netflix API returned HTTP ${res.status}. Check if the cookie is valid and unexpired.`);
+  }
+
+  const data = (await res.json().catch(() => null)) as {
+    value?: { account?: { token?: { default?: { token?: unknown; expires?: unknown } } } };
+  } | null;
+
+  const tokenData = data?.value?.account?.token?.default;
+  const token = typeof tokenData?.token === "string" ? tokenData.token : "";
+  if (!token) {
+    throw new Error("No NFToken found in Netflix response (cookie may be expired or logged out).");
+  }
+
+  let expiresUnix: number | null = null;
+  if (typeof tokenData?.expires === "number" && Number.isFinite(tokenData.expires)) {
+    expiresUnix =
+      String(Math.trunc(tokenData.expires)).length === 13
+        ? Math.floor(tokenData.expires / 1000)
+        : Math.trunc(tokenData.expires);
+  }
+
+  return {
+    token,
+    loginUrl: buildNfTokenLink(token),
+    expiresUnix,
+    expiresIso: expiresUnix ? new Date(expiresUnix * 1000).toISOString() : null,
+    detectedKeys: Object.keys(cookieDict),
+  };
+}
+
+export async function generateNfTokenFromRaw(rawText: string): Promise<NfTokenResult> {
+  const cookieDict = extractCookieDict(rawText);
+  if (Object.keys(cookieDict).length === 0) {
+    throw new Error("No valid Netflix cookies found. Paste NetflixId=..., Netscape cookies.txt, or JSON cookies.");
+  }
+  return fetchNfToken(cookieDict);
+}

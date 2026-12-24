@@ -720,3 +720,45 @@ describe("site themes", async () => {
     });
   });
 });
+
+describe("nftoken generator helpers", async () => {
+  const { extractCookieDict, buildNfTokenLink, fetchNfToken } = await import("@/lib/nftoken");
+
+  it("extracts URL-decoded cookies from raw header strings", () => {
+    const parsed = extractCookieDict("NetflixId=v%3D3%26mac%3Dabc; SecureNetflixId=s%3Dxyz; nfvdid=foo123");
+    expect(parsed).toEqual({
+      NetflixId: "v=3&mac=abc",
+      SecureNetflixId: "s=xyz",
+      nfvdid: "foo123",
+    });
+  });
+
+  it("extracts cookies from Netscape cookies.txt format", () => {
+    const netscape = [
+      "# Netscape HTTP Cookie File",
+      ".netflix.com\tTRUE\t/\tTRUE\t1799999999\tNetflixId\tv%3DnetscapeToken",
+      ".netflix.com\tTRUE\t/\tTRUE\t1799999999\tSecureNetflixId\tsecToken99",
+    ].join("\n");
+    expect(extractCookieDict(netscape)).toEqual({
+      NetflixId: "v=netscapeToken",
+      SecureNetflixId: "secToken99",
+    });
+  });
+
+  it("extracts cookies from Cookie-Editor JSON array and object formats", () => {
+    const jsonArr = JSON.stringify([
+      { name: "NetflixId", value: "arrToken%3D1" },
+      { name: "other", value: "ignored" },
+      { name: "nfvdid", value: "nfv1" },
+    ]);
+    expect(extractCookieDict(jsonArr)).toEqual({ NetflixId: "arrToken=1", nfvdid: "nfv1" });
+
+    const jsonObj = JSON.stringify({ cookies: [{ name: "NetflixId", value: "nestedObjToken" }] });
+    expect(extractCookieDict(jsonObj)).toEqual({ NetflixId: "nestedObjToken" });
+  });
+
+  it("builds valid netflix.com nftoken links and rejects missing NetflixId", async () => {
+    expect(buildNfTokenLink("ABC123TOKEN")).toBe("https://netflix.com/?nftoken=ABC123TOKEN");
+    await expect(fetchNfToken({ SecureNetflixId: "onlySec" })).rejects.toThrow(/Missing required cookie: NetflixId/);
+  });
+});
