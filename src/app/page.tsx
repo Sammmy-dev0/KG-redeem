@@ -34,7 +34,7 @@ export default async function HomePage({
     : null;
 
   return (
-    <div className="min-h-screen bg-[#040406] text-white selection:bg-white selection:text-black">
+    <div className="kg-landing-root min-h-screen bg-[#040406] text-white selection:bg-white selection:text-black">
       {useDraft && (
         <div className="bg-[#2d79f3] px-4 py-2 text-center text-xs font-semibold text-white">
           Preview Mode (Draft) — Only visible to administrators.{" "}

@@ -1,4 +1,8 @@
 import { pool } from "./db";
+import { normalizeSiteTheme, type SiteTheme } from "./theme";
+
+export type { SiteTheme };
+export { THEME_PRESETS, normalizeSiteTheme, resolveThemeColors } from "./theme";
 
 export type SiteSettings = {
   site_name: string;
@@ -13,7 +17,20 @@ export type SiteSettings = {
   terms_text: string;
   privacy_text: string;
   maintenance_mode: boolean;
+  theme: SiteTheme;
 };
+
+let themeColumnEnsured = false;
+
+export async function ensureSiteThemeColumn(): Promise<void> {
+  if (themeColumnEnsured) return;
+  try {
+    await pool.query(`ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS theme text NOT NULL DEFAULT 'classic'`);
+    themeColumnEnsured = true;
+  } catch {
+    // Table may not exist yet in cold unit tests
+  }
+}
 
 export const DEFAULT_SETTINGS: SiteSettings = {
   site_name: "Kami Games Keys",
@@ -28,16 +45,23 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   terms_text: "Products delivered through this platform are subject to vendor terms and authorized distribution agreements.",
   privacy_text: "We store only the minimum account details required to authenticate your session and deliver your products. Credentials are encrypted at rest.",
   maintenance_mode: false,
+  theme: "classic",
 };
 
 export async function getSiteSettings(): Promise<SiteSettings> {
   try {
+    await ensureSiteThemeColumn();
     const { rows } = await pool.query(
       `SELECT site_name, logo_url, description, banner_text, bg_color, secondary_color, card_color, accent_color,
-              support_email, terms_text, privacy_text, maintenance_mode
+              support_email, terms_text, privacy_text, maintenance_mode, theme
          FROM site_settings WHERE id = 1`
     );
-    return rows[0] ?? DEFAULT_SETTINGS;
+    const row = rows[0];
+    if (!row) return DEFAULT_SETTINGS;
+    return {
+      ...row,
+      theme: normalizeSiteTheme(row.theme),
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }

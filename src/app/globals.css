@@ -282,3 +282,597 @@ body {
       linear-gradient(90deg, #040406 0%, rgba(4, 4, 6, 0.92) 26%, rgba(4, 4, 6, 0.45) 42%, transparent 58%);
   }
 }
+
+/* ============================================================================
+ * Site-Wide Themes (Controlled via Admin Panel: classic | aura | onyx)
+ * ============================================================================ */
+
+.aura-ambient-layer {
+  display: none;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+@keyframes auraDrift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(-48px, 34px, 0) scale(1.12);
+  }
+}
+
+html.site-theme-aura {
+  color-scheme: dark;
+}
+
+html.site-theme-aura body {
+  background-color: #050407;
+  color: #fdf2f8;
+}
+
+html.site-theme-aura .aura-ambient-layer {
+  display: block;
+}
+
+html.site-theme-aura .aura-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(115px);
+}
+
+html.site-theme-aura .aura-orb-1 {
+  width: 560px;
+  height: 560px;
+  top: -140px;
+  right: 6%;
+  background: radial-gradient(circle, rgba(244, 114, 182, 0.34), transparent 70%);
+  animation: auraDrift 15s ease-in-out infinite alternate;
+}
+
+html.site-theme-aura .aura-orb-2 {
+  width: 480px;
+  height: 480px;
+  bottom: -150px;
+  left: 14%;
+  background: radial-gradient(circle, rgba(244, 114, 182, 0.22), transparent 70%);
+  animation: auraDrift 19s ease-in-out infinite alternate-reverse;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.site-theme-aura .aura-orb {
+    animation: none;
+  }
+}
+
+html.site-theme-onyx {
+  color-scheme: dark;
+}
+
+html.site-theme-onyx body {
+  background-color: #070709;
+  background-image: radial-gradient(rgba(237, 237, 237, 0.085) 1px, transparent 1px);
+  background-size: 20px 20px;
+  color: #ededed;
+}
+
+/* --- Dashboard Shell & Customer Cards (Aura + Onyx) --- */
+html.site-theme-aura .kg-dashboard-shell {
+  background: transparent;
+}
+
+html.site-theme-aura .kg-dashboard-sidebar,
+html.site-theme-aura .kg-dashboard-header {
+  background: rgba(14, 10, 18, 0.65);
+  backdrop-filter: blur(22px);
+  border-color: rgba(244, 114, 182, 0.2);
+}
+
+html.site-theme-aura .kg-dashboard-shell [class*="from-[var(--vault-card)]"] {
+  background: rgba(18, 12, 22, 0.62);
+  backdrop-filter: blur(24px);
+  border-color: rgba(244, 114, 182, 0.22);
+  box-shadow:
+    0 20px 45px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+html.site-theme-onyx .kg-dashboard-shell {
+  background: transparent;
+}
+
+html.site-theme-onyx .kg-dashboard-sidebar,
+html.site-theme-onyx .kg-dashboard-header {
+  background: rgba(10, 10, 13, 0.92);
+  border-color: #222228;
+}
+
+html.site-theme-onyx .kg-dashboard-shell [class*="from-[var(--vault-card)]"] {
+  background: #0d0d10;
+  border-color: #232329;
+  border-radius: 16px;
+  box-shadow: none;
+}
+
+/* --- Landing Page (Aura + Onyx) --- */
+html.site-theme-aura .kg-landing-root {
+  background-color: transparent;
+  color: #fdf2f8;
+}
+
+html.site-theme-aura .kg-landing-root .hero-vignette {
+  background:
+    radial-gradient(ellipse 75% 75% at 22% 46%, rgba(5, 4, 7, 0.9) 24%, rgba(5, 4, 7, 0.58) 56%, rgba(244, 114, 182, 0.08) 88%),
+    linear-gradient(180deg, rgba(5, 4, 7, 0.92) 0%, transparent 18%, transparent 78%, rgba(5, 4, 7, 0.92) 100%);
+}
+
+html.site-theme-aura .kg-landing-root .frutiger-box,
+html.site-theme-aura #faq > div > div {
+  background: rgba(18, 12, 22, 0.58);
+  backdrop-filter: blur(22px);
+  border-color: rgba(244, 114, 182, 0.2);
+}
+
+html.site-theme-aura .kg-landing-root .text-emerald-400,
+html.site-theme-aura .kg-landing-root .text-emerald-300 {
+  color: #f472b6;
+}
+
+html.site-theme-aura .kg-landing-root .bg-emerald-500\/10,
+html.site-theme-aura .kg-landing-root .bg-emerald-500\/15 {
+  background-color: rgba(244, 114, 182, 0.14);
+}
+
+html.site-theme-aura .kg-landing-root .border-emerald-400\/25,
+html.site-theme-aura .kg-landing-root .border-emerald-400\/30,
+html.site-theme-aura .kg-landing-root .border-emerald-400\/35 {
+  border-color: rgba(244, 114, 182, 0.34);
+}
+
+html.site-theme-aura .kg-landing-root a.bg-white {
+  background-color: #f472b6;
+  color: #190612;
+  box-shadow: 0 0 26px rgba(244, 114, 182, 0.32);
+}
+
+html.site-theme-aura .kg-landing-root a.bg-white:hover {
+  background-color: #f9a8d4;
+}
+
+html.site-theme-onyx .kg-landing-root {
+  background-color: transparent;
+  color: #ededed;
+}
+
+html.site-theme-onyx .kg-landing-root .hero-vignette {
+  background:
+    radial-gradient(ellipse 75% 75% at 22% 46%, rgba(7, 7, 9, 0.94) 24%, rgba(7, 7, 9, 0.68) 56%, rgba(7, 7, 9, 0.18) 88%),
+    linear-gradient(180deg, rgba(7, 7, 9, 0.96) 0%, transparent 18%, transparent 78%, rgba(7, 7, 9, 0.96) 100%);
+}
+
+html.site-theme-onyx .kg-landing-root .frutiger-box,
+html.site-theme-onyx #faq > div > div {
+  background: #0d0d10;
+  border-color: #232329;
+  border-radius: 14px;
+  box-shadow: none;
+}
+
+html.site-theme-onyx .kg-landing-root .text-emerald-400,
+html.site-theme-onyx .kg-landing-root .text-emerald-300 {
+  color: #ededed;
+}
+
+html.site-theme-onyx .kg-landing-root .bg-emerald-500\/10,
+html.site-theme-onyx .kg-landing-root .bg-emerald-500\/15 {
+  background-color: rgba(237, 237, 237, 0.08);
+}
+
+html.site-theme-onyx .kg-landing-root .border-emerald-400\/25,
+html.site-theme-onyx .kg-landing-root .border-emerald-400\/30,
+html.site-theme-onyx .kg-landing-root .border-emerald-400\/35 {
+  border-color: #2d2d35;
+}
+
+/* --- Login / Signup / Admin Login (Aura + Onyx) --- */
+html.site-theme-aura .kg-auth-shell {
+  background: transparent;
+  color: #fdf2f8;
+}
+
+html.site-theme-aura .kg-auth-card {
+  background: rgba(16, 10, 20, 0.72);
+  backdrop-filter: blur(26px);
+  border: 1px solid rgba(244, 114, 182, 0.24);
+  color: #fdf2f8;
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.72), 0 0 40px rgba(244, 114, 182, 0.08);
+}
+
+html.site-theme-aura .kg-auth-card .text-\[\#151717\],
+html.site-theme-aura .kg-auth-card h1 {
+  color: #fdf2f8;
+}
+
+html.site-theme-aura .kg-auth-card .text-\[\#6b7280\] {
+  color: #d8b4cb;
+}
+
+html.site-theme-aura .kg-auth-card .text-\[\#2d79f3\] {
+  color: #f472b6;
+}
+
+html.site-theme-aura .kg-auth-card .kg-auth-input-wrap {
+  background: rgba(8, 5, 11, 0.65);
+  border-color: rgba(244, 114, 182, 0.24);
+  color: #fdf2f8;
+}
+
+html.site-theme-aura .kg-auth-card .kg-auth-input-wrap:focus-within {
+  border-color: #f472b6;
+}
+
+html.site-theme-aura .kg-auth-card .kg-auth-input {
+  color: #ffffff;
+}
+
+html.site-theme-aura .kg-auth-card .kg-auth-input::placeholder {
+  color: #a67e99;
+}
+
+html.site-theme-aura .kg-auth-card button.bg-\[\#151717\] {
+  background: #f472b6;
+  color: #190612;
+  font-weight: 600;
+  box-shadow: 0 0 24px rgba(244, 114, 182, 0.35);
+}
+
+html.site-theme-aura .kg-auth-card button.bg-\[\#151717\]:hover {
+  background: #f9a8d4;
+}
+
+html.site-theme-aura .kg-auth-card .bg-\[\#f4f5f7\],
+html.site-theme-aura .kg-auth-card .bg-\[\#f8f9fa\] {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(244, 114, 182, 0.2);
+}
+
+html.site-theme-aura .kg-auth-card .bg-\[\#f4f5f7\] button.bg-white {
+  background: rgba(244, 114, 182, 0.2);
+  color: #ffffff;
+}
+
+html.site-theme-aura .kg-auth-card a.bg-white,
+html.site-theme-aura .kg-auth-card button.bg-white {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(244, 114, 182, 0.24);
+  color: #fdf2f8;
+}
+
+html.site-theme-onyx .kg-auth-shell {
+  background: transparent;
+  color: #ededed;
+}
+
+html.site-theme-onyx .kg-auth-card {
+  background: #0d0d10;
+  border: 1px solid #232329;
+  color: #ededed;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+}
+
+html.site-theme-onyx .kg-auth-card .text-\[\#151717\],
+html.site-theme-onyx .kg-auth-card h1 {
+  color: #ededed;
+}
+
+html.site-theme-onyx .kg-auth-card .text-\[\#6b7280\] {
+  color: #8c8c96;
+}
+
+html.site-theme-onyx .kg-auth-card .text-\[\#2d79f3\] {
+  color: #ededed;
+  text-decoration: underline;
+}
+
+html.site-theme-onyx .kg-auth-card .kg-auth-input-wrap {
+  background: #070709;
+  border-color: #27272e;
+  color: #ededed;
+  border-radius: 8px;
+}
+
+html.site-theme-onyx .kg-auth-card .kg-auth-input-wrap:focus-within {
+  border-color: #ededed;
+}
+
+html.site-theme-onyx .kg-auth-card .kg-auth-input {
+  color: #ededed;
+}
+
+html.site-theme-onyx .kg-auth-card button.bg-\[\#151717\] {
+  background: #ededed;
+  color: #070709;
+  font-weight: 600;
+  border-radius: 8px;
+}
+
+html.site-theme-onyx .kg-auth-card button.bg-\[\#151717\]:hover {
+  background: #ffffff;
+}
+
+html.site-theme-onyx .kg-auth-card .bg-\[\#f4f5f7\],
+html.site-theme-onyx .kg-auth-card .bg-\[\#f8f9fa\] {
+  background: #141418;
+  border-color: #24242b;
+}
+
+html.site-theme-onyx .kg-auth-card .bg-\[\#f4f5f7\] button.bg-white {
+  background: #ededed;
+  color: #070709;
+}
+
+html.site-theme-onyx .kg-auth-card a.bg-white,
+html.site-theme-onyx .kg-auth-card button.bg-white {
+  background: #121216;
+  border-color: #27272e;
+  color: #ededed;
+  border-radius: 8px;
+}
+
+/* --- Admin Panel (/admin) (Aura + Onyx) --- */
+html.site-theme-aura .kg-admin-shell {
+  background: transparent;
+  color: #fdf2f8;
+}
+
+html.site-theme-aura .kg-admin-sidebar,
+html.site-theme-aura .kg-admin-header,
+html.site-theme-aura .kg-admin-drawer {
+  background: rgba(14, 9, 17, 0.7);
+  backdrop-filter: blur(22px);
+  border-color: rgba(244, 114, 182, 0.2);
+}
+
+html.site-theme-aura .kg-admin-nav-active {
+  background: rgba(244, 114, 182, 0.2);
+  border: 1px solid rgba(244, 114, 182, 0.45);
+  color: #ffffff;
+  box-shadow: 0 0 22px rgba(244, 114, 182, 0.2);
+}
+
+html.site-theme-aura .kg-admin-main .bg-white:not(input):not(select):not(textarea):not(button) {
+  background: rgba(18, 12, 22, 0.62);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(244, 114, 182, 0.2);
+  color: #fdf2f8;
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+html.site-theme-aura .kg-admin-main .bg-\[\#f8f9fa\],
+html.site-theme-aura .kg-admin-main .bg-\[\#fafafa\],
+html.site-theme-aura .kg-admin-main .bg-\[\#f4f5f7\],
+html.site-theme-aura .kg-admin-main .bg-zinc-50,
+html.site-theme-aura .kg-admin-main .bg-gray-50 {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(244, 114, 182, 0.18);
+  color: #fdf2f8;
+}
+
+html.site-theme-aura .kg-admin-main .text-\[\#151717\],
+html.site-theme-aura .kg-admin-main .text-zinc-900,
+html.site-theme-aura .kg-admin-main .text-gray-900 {
+  color: #fdf2f8;
+}
+
+html.site-theme-aura .kg-admin-main .text-\[\#6b7280\],
+html.site-theme-aura .kg-admin-main .text-zinc-500,
+html.site-theme-aura .kg-admin-main .text-zinc-600 {
+  color: #d8b4cb;
+}
+
+html.site-theme-aura .kg-admin-main .text-\[\#2d79f3\] {
+  color: #f472b6;
+}
+
+html.site-theme-aura .kg-admin-main .border-\[\#ecedec\],
+html.site-theme-aura .kg-admin-main .border-zinc-200,
+html.site-theme-aura .kg-admin-main .border-gray-200 {
+  border-color: rgba(244, 114, 182, 0.2);
+}
+
+html.site-theme-aura .kg-admin-main input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+html.site-theme-aura .kg-admin-main select,
+html.site-theme-aura .kg-admin-main textarea {
+  background: rgba(8, 5, 11, 0.72);
+  border-color: rgba(244, 114, 182, 0.25);
+  color: #ffffff;
+}
+
+html.site-theme-aura .kg-admin-main input:focus,
+html.site-theme-aura .kg-admin-main select:focus,
+html.site-theme-aura .kg-admin-main textarea:focus {
+  border-color: #f472b6;
+}
+
+html.site-theme-aura .kg-admin-main button.bg-\[\#151717\],
+html.site-theme-aura .kg-admin-main a.bg-\[\#151717\] {
+  background: #f472b6;
+  color: #190612;
+  font-weight: 600;
+  box-shadow: 0 0 20px rgba(244, 114, 182, 0.3);
+}
+
+html.site-theme-aura .kg-admin-main button.bg-\[\#151717\]:hover,
+html.site-theme-aura .kg-admin-main a.bg-\[\#151717\]:hover {
+  background: #f9a8d4;
+}
+
+html.site-theme-aura .kg-admin-main button.bg-white,
+html.site-theme-aura .kg-admin-main label.bg-white,
+html.site-theme-aura .kg-admin-main a.bg-white {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(244, 114, 182, 0.25);
+  color: #fdf2f8;
+}
+
+html.site-theme-aura .kg-admin-main button.bg-white:hover,
+html.site-theme-aura .kg-admin-main a.bg-white:hover {
+  border-color: #f472b6;
+}
+
+/* Onyx Admin Panel */
+html.site-theme-onyx .kg-admin-shell {
+  background: transparent;
+  color: #ededed;
+}
+
+html.site-theme-onyx .kg-admin-sidebar,
+html.site-theme-onyx .kg-admin-header,
+html.site-theme-onyx .kg-admin-drawer {
+  background: rgba(10, 10, 12, 0.94);
+  border-color: #222228;
+}
+
+html.site-theme-onyx .kg-admin-nav-active {
+  background: #ededed;
+  color: #070709;
+  font-weight: 700;
+}
+
+html.site-theme-onyx .kg-admin-main .bg-white:not(input):not(select):not(textarea):not(button) {
+  background: #0d0d10;
+  border: 1px solid #232329;
+  border-radius: 12px;
+  color: #ededed;
+  box-shadow: none;
+}
+
+html.site-theme-onyx .kg-admin-main .bg-\[\#f8f9fa\],
+html.site-theme-onyx .kg-admin-main .bg-\[\#fafafa\],
+html.site-theme-onyx .kg-admin-main .bg-\[\#f4f5f7\],
+html.site-theme-onyx .kg-admin-main .bg-zinc-50,
+html.site-theme-onyx .kg-admin-main .bg-gray-50 {
+  background: #131317;
+  border-color: #232329;
+  color: #ededed;
+}
+
+html.site-theme-onyx .kg-admin-main .text-\[\#151717\],
+html.site-theme-onyx .kg-admin-main .text-zinc-900,
+html.site-theme-onyx .kg-admin-main .text-gray-900 {
+  color: #ededed;
+}
+
+html.site-theme-onyx .kg-admin-main .text-\[\#6b7280\],
+html.site-theme-onyx .kg-admin-main .text-zinc-500,
+html.site-theme-onyx .kg-admin-main .text-zinc-600 {
+  color: #8c8c96;
+}
+
+html.site-theme-onyx .kg-admin-main .text-\[\#2d79f3\] {
+  color: #ededed;
+  font-variant-numeric: tabular-nums;
+}
+
+html.site-theme-onyx .kg-admin-main .border-\[\#ecedec\],
+html.site-theme-onyx .kg-admin-main .border-zinc-200,
+html.site-theme-onyx .kg-admin-main .border-gray-200 {
+  border-color: #222228;
+}
+
+html.site-theme-onyx .kg-admin-main input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+html.site-theme-onyx .kg-admin-main select,
+html.site-theme-onyx .kg-admin-main textarea {
+  background: #070709;
+  border-color: #27272e;
+  color: #ededed;
+  border-radius: 8px;
+}
+
+html.site-theme-onyx .kg-admin-main input:focus,
+html.site-theme-onyx .kg-admin-main select:focus,
+html.site-theme-onyx .kg-admin-main textarea:focus {
+  border-color: #ededed;
+}
+
+html.site-theme-onyx .kg-admin-main button.bg-\[\#151717\],
+html.site-theme-onyx .kg-admin-main a.bg-\[\#151717\] {
+  background: #ededed;
+  color: #070709;
+  font-weight: 600;
+  border-radius: 8px;
+}
+
+html.site-theme-onyx .kg-admin-main button.bg-\[\#151717\]:hover,
+html.site-theme-onyx .kg-admin-main a.bg-\[\#151717\]:hover {
+  background: #ffffff;
+}
+
+html.site-theme-onyx .kg-admin-main button.bg-white,
+html.site-theme-onyx .kg-admin-main label.bg-white,
+html.site-theme-onyx .kg-admin-main a.bg-white {
+  background: #121216;
+  border-color: #27272e;
+  color: #ededed;
+  border-radius: 8px;
+}
+
+html.site-theme-onyx .kg-admin-main button.bg-white:hover,
+html.site-theme-onyx .kg-admin-main a.bg-white:hover {
+  border-color: #ededed;
+}
+
+/* Status banner & pill readability inside dark Admin themes */
+html.site-theme-aura .kg-admin-main .bg-emerald-50,
+html.site-theme-onyx .kg-admin-main .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #6ee7b7;
+}
+
+html.site-theme-aura .kg-admin-main .bg-red-50,
+html.site-theme-onyx .kg-admin-main .bg-red-50 {
+  background-color: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+}
+
+html.site-theme-aura .kg-admin-main .bg-emerald-100,
+html.site-theme-onyx .kg-admin-main .bg-emerald-100 {
+  background-color: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+html.site-theme-aura .kg-admin-main .bg-blue-100,
+html.site-theme-onyx .kg-admin-main .bg-blue-100 {
+  background-color: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+  border-color: rgba(59, 130, 246, 0.35);
+}
+
+html.site-theme-aura .kg-admin-main .bg-amber-100,
+html.site-theme-onyx .kg-admin-main .bg-amber-100 {
+  background-color: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+html.site-theme-aura .kg-admin-main .bg-zinc-100,
+html.site-theme-onyx .kg-admin-main .bg-zinc-100 {
+  background-color: rgba(161, 161, 170, 0.16);
+  color: #d4d4d8;
+  border-color: rgba(161, 161, 170, 0.32);
+}
+
+html.site-theme-aura .kg-admin-main .bg-red-100,
+html.site-theme-onyx .kg-admin-main .bg-red-100 {
+  background-color: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.35);
+}

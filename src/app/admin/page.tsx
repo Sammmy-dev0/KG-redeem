@@ -9,5 +9,5 @@ export default async function AdminPage() {
   const admin = await getAdmin();
   if (!admin) redirect("/admin/login");
   const s = await getSiteSettings();
-  return <AdminApp email={admin.email} role={admin.role} siteName={s.site_name} />;
+  return <AdminApp email={admin.email} role={admin.role} siteName={s.site_name} initialTheme={s.theme} />;
 }

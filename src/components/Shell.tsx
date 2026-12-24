@@ -164,9 +164,9 @@ export default function Shell({
   );
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[var(--vault-bg)] via-[var(--vault-secondary)]/40 to-[var(--vault-bg)] text-[#F5F7F5] lg:flex">
+    <div className="kg-dashboard-shell min-h-screen bg-gradient-to-b from-[var(--vault-bg)] via-[var(--vault-secondary)]/40 to-[var(--vault-bg)] text-[#F5F7F5] lg:flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-white/10 bg-[var(--vault-secondary)]/80 p-5 lg:flex">
+      <aside className="kg-dashboard-sidebar hidden w-64 shrink-0 flex-col border-r border-white/10 bg-[var(--vault-secondary)]/80 p-5 lg:flex">
         <Link href="/dashboard" className="mb-6 flex items-center gap-3 px-2">
           {settings.logo_url ? (
             <img src={settings.logo_url} alt={settings.site_name} className="h-9 w-9 rounded-xl object-cover" />
@@ -206,7 +206,7 @@ export default function Shell({
           </div>
         )}
 
-        <header className="relative flex items-center justify-between gap-3 border-b border-white/10 bg-[var(--vault-secondary)]/60 px-4 py-3.5 backdrop-blur sm:px-6">
+        <header className="kg-dashboard-header relative flex items-center justify-between gap-3 border-b border-white/10 bg-[var(--vault-secondary)]/60 px-4 py-3.5 backdrop-blur sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-3 lg:hidden">
             <button
               aria-label="Open menu"

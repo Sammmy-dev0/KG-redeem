@@ -19,7 +19,15 @@ import {
   Megaphone,
   Ticket,
   Gift,
+  Palette,
+  Sparkles,
 } from "lucide-react";
+import {
+  THEME_PRESETS,
+  normalizeSiteTheme,
+  resolveThemeColors,
+  type SiteTheme,
+} from "@/lib/theme";
 import VisualEditor from "./VisualEditor";
 import DeliveryInstructionsEditor from "./DeliveryInstructionsEditor";
 import ManageStockPanel from "./ManageStockPanel";
@@ -1034,7 +1042,13 @@ function AlertsAndBroadcast() {
   );
 }
 
-function SettingsAndLogs() {
+function SettingsAndLogs({
+  activeTheme,
+  onSelectTheme,
+}: {
+  activeTheme: SiteTheme;
+  onSelectTheme: (t: SiteTheme) => Promise<void>;
+}) {
   const { data: sData, load } = useApi("settings");
   const { data: logs } = useApi("audit");
   const [f, setF] = useState<any | null>(null);
@@ -1131,6 +1145,52 @@ function SettingsAndLogs() {
                 <input type="color" value={f[key]} onChange={(e) => set(key, e.target.value)} />
               </label>
             ))}
+            <div className="sm:col-span-2 rounded-[14px] border border-[#ecedec] bg-[#f8f9fa] p-3.5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#151717]">
+                  <Palette className="h-3.5 w-3.5 text-[#2d79f3]" />
+                  Site-Wide Theme Preset (applies across Landing, Auth, Dashboard &amp; Admin)
+                </span>
+                <span className="text-[11px] uppercase tracking-wider text-[#6b7280]">Active: {activeTheme}</span>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                {(["aura", "onyx", "classic"] as SiteTheme[]).map((tid) => {
+                  const preset = THEME_PRESETS[tid];
+                  const selected = activeTheme === tid;
+                  return (
+                    <button
+                      key={tid}
+                      type="button"
+                      onClick={() => run(async () => {
+                        await onSelectTheme(tid);
+                        set("theme", tid);
+                        return `${preset.label} theme applied across the entire site`;
+                      })}
+                      className={`rounded-[12px] border p-3 text-left transition ${
+                        selected
+                          ? "border-[#2d79f3] bg-white shadow-sm ring-1 ring-[#2d79f3]/30"
+                          : "border-[#ecedec] bg-white/70 hover:border-[#2d79f3]/60"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#151717]">
+                          <span
+                            className="inline-block h-3 w-3 rounded-full border border-black/15"
+                            style={{
+                              backgroundColor: preset.swatch,
+                              boxShadow: tid === "aura" ? `0 0 10px ${preset.swatch}` : undefined,
+                            }}
+                          />
+                          {preset.label}
+                        </span>
+                        <span className="font-mono text-[10px] text-[#6b7280]">{preset.hexLabel}</span>
+                      </div>
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-[#6b7280]">{preset.description}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <label className="text-xs text-[#6b7280] sm:col-span-2">
               Terms &amp; Conditions
               <textarea
@@ -1164,7 +1224,7 @@ function SettingsAndLogs() {
               className={btn}
               onClick={() =>
                 run(async () => {
-                  await api("settings", f);
+                  await api("settings", { ...f, theme: activeTheme });
                   load();
                   return "Website settings saved";
                 })
@@ -1225,14 +1285,129 @@ export default function AdminApp({
   email,
   role,
   siteName,
+  initialTheme = "classic",
 }: {
   email: string;
   role: string;
   siteName: string;
+  initialTheme?: SiteTheme;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("overview");
   const [mobileNav, setMobileNav] = useState(false);
+  const [siteTheme, setSiteTheme] = useState<SiteTheme>(() => normalizeSiteTheme(initialTheme));
+  const [themeBusy, setThemeBusy] = useState(false);
+  const [themeNote, setThemeNote] = useState("");
+  const [classicColors, setClassicColors] = useState<{
+    bg_color: string;
+    secondary_color: string;
+    card_color: string;
+    accent_color: string;
+  } | null>(null);
+
+  useEffect(() => {
+    api("settings")
+      .then((d) => {
+        if (d?.settings) {
+          setClassicColors({
+            bg_color: d.settings.bg_color,
+            secondary_color: d.settings.secondary_color,
+            card_color: d.settings.card_color,
+            accent_color: d.settings.accent_color,
+          });
+          if (d.settings.theme) {
+            setSiteTheme(normalizeSiteTheme(d.settings.theme));
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const applyDocumentTheme = useCallback(
+    (next: SiteTheme) => {
+      if (typeof document === "undefined") return;
+      const root = document.documentElement;
+      root.classList.remove("site-theme-classic", "site-theme-aura", "site-theme-onyx");
+      root.classList.add(`site-theme-${next}`);
+      root.setAttribute("data-site-theme", next);
+      const colors = resolveThemeColors({
+        theme: next,
+        bg_color: classicColors?.bg_color ?? "#071B10",
+        secondary_color: classicColors?.secondary_color ?? "#102719",
+        card_color: classicColors?.card_color ?? "#153522",
+        accent_color: classicColors?.accent_color ?? "#65D99A",
+      });
+      root.style.setProperty("--vault-bg", colors.bg_color);
+      root.style.setProperty("--vault-secondary", colors.secondary_color);
+      root.style.setProperty("--vault-card", colors.card_color);
+      root.style.setProperty("--vault-accent", colors.accent_color);
+    },
+    [classicColors]
+  );
+
+  const handleSelectTheme = useCallback(
+    async (next: SiteTheme) => {
+      const prev = siteTheme;
+      setSiteTheme(next);
+      applyDocumentTheme(next);
+      setThemeBusy(true);
+      setThemeNote("");
+      try {
+        await api("theme", { theme: next });
+        setThemeNote(`${THEME_PRESETS[next].label} applied site-wide ✓`);
+        router.refresh();
+      } catch (e: unknown) {
+        setSiteTheme(prev);
+        applyDocumentTheme(prev);
+        setThemeNote((e as Error)?.message || "Theme update failed");
+      } finally {
+        setThemeBusy(false);
+      }
+    },
+    [applyDocumentTheme, router, siteTheme]
+  );
+
+  const themePicker = (
+    <div className="mb-3 rounded-[12px] border border-white/10 bg-white/[0.04] p-2.5">
+      <div className="mb-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.12em] text-[#a1a1aa]">
+        <span className="inline-flex items-center gap-1">
+          <Sparkles className="h-3 w-3 text-[#f472b6]" />
+          Site Theme
+        </span>
+        {themeBusy ? <span>Saving…</span> : themeNote ? <span className="text-emerald-300">Live</span> : null}
+      </div>
+      <div className="grid grid-cols-3 gap-1.5">
+        {(["aura", "onyx", "classic"] as SiteTheme[]).map((tid) => {
+          const preset = THEME_PRESETS[tid];
+          const active = siteTheme === tid;
+          return (
+            <button
+              key={tid}
+              type="button"
+              disabled={themeBusy}
+              onClick={() => handleSelectTheme(tid)}
+              title={`${preset.label} (${preset.hexLabel}) — ${preset.description}`}
+              className={`flex items-center justify-center gap-1.5 rounded-[8px] border px-2 py-1.5 text-[11px] font-semibold transition ${
+                active
+                  ? "border-white/50 bg-white/15 text-white shadow-sm"
+                  : "border-white/10 bg-transparent text-[#a1a1aa] hover:border-white/25 hover:text-white"
+              }`}
+            >
+              <span
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{
+                  backgroundColor: preset.swatch,
+                  boxShadow: tid === "aura" ? `0 0 8px ${preset.swatch}` : undefined,
+                }}
+              />
+              <span>{preset.label}</span>
+            </button>
+          );
+        })}
+      </div>
+      {themeNote && <p className="mt-1.5 truncate text-[10.5px] text-zinc-300">{themeNote}</p>}
+    </div>
+  );
 
   const navItems = (onPick?: () => void) => (
     <div className="space-y-1">
@@ -1248,7 +1423,7 @@ export default function AdminApp({
             }}
             className={`flex w-full items-center gap-3 rounded-[10px] px-3.5 py-2.5 text-left text-sm transition ${
               active
-                ? "bg-white font-semibold text-[#151717] shadow-sm"
+                ? "kg-admin-nav-active bg-white font-semibold text-[#151717] shadow-sm"
                 : "text-[#a1a1aa] hover:bg-white/10 hover:text-white"
             }`}
           >
@@ -1267,11 +1442,12 @@ export default function AdminApp({
   }
 
   return (
-    <div className="min-h-screen bg-[#202020] text-[#151717] md:flex">
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-white/10 bg-[#151717] p-4 md:flex">
+    <div className="kg-admin-shell min-h-screen bg-[#202020] text-[#151717] md:flex">
+      <aside className="kg-admin-sidebar hidden w-60 shrink-0 flex-col border-r border-white/10 bg-[#151717] p-4 md:flex">
         <p className="mb-5 px-2 text-lg font-bold text-white">{siteName} Admin</p>
         {navItems()}
         <div className="mt-auto border-t border-white/10 pt-4 text-xs text-[#a1a1aa]">
+          {themePicker}
           <p className="truncate font-medium text-white">{email}</p>
           <p className="capitalize">Role: {role}</p>
           <button onClick={logout} className="mt-2 inline-flex items-center gap-1.5 hover:text-white">
@@ -1281,7 +1457,7 @@ export default function AdminApp({
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-white/10 bg-[#151717] px-4 py-3 text-white md:hidden">
+        <header className="kg-admin-header flex items-center justify-between border-b border-white/10 bg-[#151717] px-4 py-3 text-white md:hidden">
           <button onClick={() => setMobileNav(true)} className="rounded-lg border border-white/15 p-2">
             <Menu className="h-5 w-5" />
           </button>
@@ -1294,7 +1470,7 @@ export default function AdminApp({
         {mobileNav && (
           <div className="fixed inset-0 z-50 flex md:hidden">
             <div className="fixed inset-0 bg-black/70" onClick={() => setMobileNav(false)} />
-            <div className="relative z-10 w-64 bg-[#151717] p-4 text-white">
+            <div className="kg-admin-drawer relative z-10 flex w-64 flex-col bg-[#151717] p-4 text-white">
               <div className="mb-4 flex items-center justify-between">
                 <span className="font-bold text-white">{siteName} Admin</span>
                 <button onClick={() => setMobileNav(false)}>
@@ -1302,11 +1478,12 @@ export default function AdminApp({
                 </button>
               </div>
               {navItems(() => setMobileNav(false))}
+              <div className="mt-auto border-t border-white/10 pt-4">{themePicker}</div>
             </div>
           </div>
         )}
 
-        <main className="min-w-0 flex-1 p-4 md:p-8">
+        <main className="kg-admin-main min-w-0 flex-1 p-4 md:p-8">
           {tab === "overview" && <Overview />}
           {tab === "products" && <Products />}
           {tab === "stock" && <Stock />}
@@ -1325,7 +1502,7 @@ export default function AdminApp({
             <GiveawaysAdminPanel api={api} uploadImage={uploadImage} inp={inp} card={card} ghost={ghost} />
           )}
           {tab === "editor" && <VisualEditor api={api} uploadImage={uploadImage} />}
-          {tab === "settings" && <SettingsAndLogs />}
+          {tab === "settings" && <SettingsAndLogs activeTheme={siteTheme} onSelectTheme={handleSelectTheme} />}
         </main>
       </div>
     </div>

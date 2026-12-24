@@ -49,7 +49,7 @@ import {
   getDefaultHomeTree,
   getDefaultLegalTree,
 } from "@/lib/editor";
-import { getSiteSettings } from "@/lib/settings";
+import { ensureSiteThemeColumn, getSiteSettings, normalizeSiteTheme } from "@/lib/settings";
 import { ensureProductPurchaseSchema, normalizePurchaseUrl } from "@/lib/products";
 import { getRequestOrigin } from "@/lib/discord";
 import {
@@ -1457,16 +1457,28 @@ async function route(method: string, path: string, req: Request, body: Record<st
     }
 
     case "GET settings": {
+      await ensureSiteThemeColumn();
       const { rows } = await pool.query(
         `SELECT site_name, logo_url, description, banner_text, bg_color, secondary_color,
-                card_color, accent_color, support_email, terms_text, privacy_text, maintenance_mode
+                card_color, accent_color, support_email, terms_text, privacy_text, maintenance_mode, theme
            FROM site_settings WHERE id = 1`
       );
-      return J({ settings: rows[0] });
+      const settings = rows[0] ? { ...rows[0], theme: normalizeSiteTheme(rows[0].theme) } : null;
+      return J({ settings });
+    }
+
+    case "POST theme": {
+      if (admin.role !== "owner") return J({ error: "Owner role required to switch site theme" }, 403);
+      await ensureSiteThemeColumn();
+      const d = z.object({ theme: z.enum(["classic", "aura", "onyx"]) }).parse(body);
+      await pool.query(`UPDATE site_settings SET theme = $1, updated_at = now() WHERE id = 1`, [d.theme]);
+      await audit(admin.id, "theme.update", { theme: d.theme }, clientIp(req));
+      return J({ ok: true, theme: d.theme });
     }
 
     case "POST settings": {
       if (admin.role !== "owner") return J({ error: "Owner role required to modify website settings" }, 403);
+      await ensureSiteThemeColumn();
       const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
       const d = z
         .object({
@@ -1484,13 +1496,16 @@ async function route(method: string, path: string, req: Request, body: Record<st
           terms_text: z.string().max(10000),
           privacy_text: z.string().max(10000),
           maintenance_mode: z.boolean(),
+          theme: z.enum(["classic", "aura", "onyx"]).optional(),
         })
         .parse(body);
+      const nextTheme = d.theme ? normalizeSiteTheme(d.theme) : undefined;
       await pool.query(
         `UPDATE site_settings
             SET site_name = $1, logo_url = $2, description = $3, banner_text = $4,
                 bg_color = $5, secondary_color = $6, card_color = $7, accent_color = $8,
                 support_email = $9, terms_text = $10, privacy_text = $11, maintenance_mode = $12,
+                theme = COALESCE($13, theme),
                 updated_at = now()
           WHERE id = 1`,
         [
@@ -1506,6 +1521,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
           d.terms_text,
           d.privacy_text,
           d.maintenance_mode,
+          nextTheme ?? null,
         ]
       );
       return J({ ok: true });

@@ -278,9 +278,11 @@ CREATE TABLE IF NOT EXISTS site_settings (
   terms_text text NOT NULL DEFAULT 'Products delivered through this platform are subject to vendor terms and authorized distribution agreements.',
   privacy_text text NOT NULL DEFAULT 'We store only the minimum account details required to authenticate your session and deliver your products. Credentials are encrypted at rest.',
   maintenance_mode boolean NOT NULL DEFAULT false,
+  theme text NOT NULL DEFAULT 'classic' CHECK (theme IN ('classic','aura','onyx')),
   admin_discord_webhook_enc bytea,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS theme text NOT NULL DEFAULT 'classic';
 ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS admin_discord_webhook_enc bytea;
 
 INSERT INTO site_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;

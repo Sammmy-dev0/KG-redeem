@@ -686,3 +686,32 @@ describe("giveaway helpers", async () => {
     });
   });
 });
+
+describe("site themes", async () => {
+  const { normalizeSiteTheme, resolveThemeColors } = await import("@/lib/theme");
+
+  it("normalizes unknown theme values safely to classic", () => {
+    expect(normalizeSiteTheme("aura")).toBe("aura");
+    expect(normalizeSiteTheme("ONYX")).toBe("onyx");
+    expect(normalizeSiteTheme(" classic ")).toBe("classic");
+    expect(normalizeSiteTheme("neon-rainbow")).toBe("classic");
+    expect(normalizeSiteTheme(null)).toBe("classic");
+  });
+
+  it("resolves preset palettes for aura and onyx while preserving classic colors", () => {
+    const base = {
+      bg_color: "#071B10",
+      secondary_color: "#102719",
+      card_color: "#153522",
+      accent_color: "#65D99A",
+    };
+
+    expect(resolveThemeColors({ ...base, theme: "aura" }).accent_color).toBe("#f472b6");
+    expect(resolveThemeColors({ ...base, theme: "aura" }).bg_color).toBe("#050407");
+
+    expect(resolveThemeColors({ ...base, theme: "onyx" }).accent_color).toBe("#ededed");
+    expect(resolveThemeColors({ ...base, theme: "onyx" }).bg_color).toBe("#070709");
+
+    expect(resolveThemeColors({ ...base, theme: "classic" })).toEqual(base);
+  });
+});
