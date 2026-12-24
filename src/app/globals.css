@@ -461,20 +461,18 @@ html.site-theme-onyx #faq > div > div {
   box-shadow: none;
 }
 
-html.site-theme-onyx .kg-landing-root .text-emerald-400,
-html.site-theme-onyx .kg-landing-root .text-emerald-300 {
-  color: #ededed;
+/* Preserve crisp link blue inside Onyx instead of flattening links to white */
+html.site-theme-onyx .kg-rich-links a,
+html.site-theme-onyx main a.text-\[var\(--vault-accent\)\],
+html.site-theme-onyx a.underline[href]:not([class*="bg-"]),
+html.site-theme-onyx a.hover\:underline[href]:not([class*="bg-"]) {
+  color: #60a5fa;
 }
 
-html.site-theme-onyx .kg-landing-root .bg-emerald-500\/10,
-html.site-theme-onyx .kg-landing-root .bg-emerald-500\/15 {
-  background-color: rgba(237, 237, 237, 0.08);
-}
-
-html.site-theme-onyx .kg-landing-root .border-emerald-400\/25,
-html.site-theme-onyx .kg-landing-root .border-emerald-400\/30,
-html.site-theme-onyx .kg-landing-root .border-emerald-400\/35 {
-  border-color: #2d2d35;
+html.site-theme-onyx .kg-rich-links a:hover,
+html.site-theme-onyx a.underline[href]:not([class*="bg-"]):hover,
+html.site-theme-onyx a.hover\:underline[href]:not([class*="bg-"]):hover {
+  color: #93c5fd;
 }
 
 /* --- Login / Signup / Admin Login (Aura + Onyx) --- */
@@ -573,8 +571,7 @@ html.site-theme-onyx .kg-auth-card .text-\[\#6b7280\] {
 }
 
 html.site-theme-onyx .kg-auth-card .text-\[\#2d79f3\] {
-  color: #ededed;
-  text-decoration: underline;
+  color: #60a5fa;
 }
 
 html.site-theme-onyx .kg-auth-card .kg-auth-input-wrap {
@@ -775,6 +772,10 @@ html.site-theme-onyx .kg-admin-main .text-zinc-600 {
 }
 
 html.site-theme-onyx .kg-admin-main .text-\[\#2d79f3\] {
+  color: #60a5fa;
+}
+
+html.site-theme-onyx .kg-admin-main p.text-3xl.text-\[\#2d79f3\] {
   color: #ededed;
   font-variant-numeric: tabular-nums;
 }

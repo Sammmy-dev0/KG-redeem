@@ -13,6 +13,7 @@ export const THEME_PRESETS: Record<
       secondary_color: string;
       card_color: string;
       accent_color: string;
+      link_color: string;
     };
   }
 > = {
@@ -34,6 +35,7 @@ export const THEME_PRESETS: Record<
       secondary_color: "#100a14",
       card_color: "#191021",
       accent_color: "#f472b6",
+      link_color: "#f472b6",
     },
   },
   onyx: {
@@ -47,6 +49,7 @@ export const THEME_PRESETS: Record<
       secondary_color: "#0c0c10",
       card_color: "#131318",
       accent_color: "#ededed",
+      link_color: "#60a5fa",
     },
   },
 };
@@ -67,10 +70,12 @@ export function resolveThemeColors(settings: {
   const theme = normalizeSiteTheme(settings.theme);
   const preset = THEME_PRESETS[theme].colors;
   if (preset) return preset;
+  const accent = settings.accent_color || "#65D99A";
   return {
     bg_color: settings.bg_color || "#071B10",
     secondary_color: settings.secondary_color || "#102719",
     card_color: settings.card_color || "#153522",
-    accent_color: settings.accent_color || "#65D99A",
+    accent_color: accent,
+    link_color: accent,
   };
 }

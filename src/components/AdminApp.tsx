@@ -1341,6 +1341,7 @@ export default function AdminApp({
       root.style.setProperty("--vault-secondary", colors.secondary_color);
       root.style.setProperty("--vault-card", colors.card_color);
       root.style.setProperty("--vault-accent", colors.accent_color);
+      root.style.setProperty("--vault-link", colors.link_color);
     },
     [classicColors]
   );

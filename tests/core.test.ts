@@ -708,10 +708,15 @@ describe("site themes", async () => {
 
     expect(resolveThemeColors({ ...base, theme: "aura" }).accent_color).toBe("#f472b6");
     expect(resolveThemeColors({ ...base, theme: "aura" }).bg_color).toBe("#050407");
+    expect(resolveThemeColors({ ...base, theme: "aura" }).link_color).toBe("#f472b6");
 
     expect(resolveThemeColors({ ...base, theme: "onyx" }).accent_color).toBe("#ededed");
     expect(resolveThemeColors({ ...base, theme: "onyx" }).bg_color).toBe("#070709");
+    expect(resolveThemeColors({ ...base, theme: "onyx" }).link_color).toBe("#60a5fa");
 
-    expect(resolveThemeColors({ ...base, theme: "classic" })).toEqual(base);
+    expect(resolveThemeColors({ ...base, theme: "classic" })).toEqual({
+      ...base,
+      link_color: base.accent_color,
+    });
   });
 });

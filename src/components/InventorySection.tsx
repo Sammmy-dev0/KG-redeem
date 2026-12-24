@@ -389,7 +389,7 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
                       <div className="mt-2 min-h-[44px] text-sm leading-relaxed text-white/90">
                         {reveal?.instructionsHtml ? (
                           <div
-                            className="space-y-1.5 [&_a]:text-[var(--vault-accent)] [&_a]:underline [&_code]:rounded [&_code]:bg-white/10 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-medium [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
+                            className="kg-rich-links space-y-1.5 [&_a]:text-[var(--vault-link,var(--vault-accent))] [&_a]:underline [&_code]:rounded [&_code]:bg-white/10 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-medium [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
                             dangerouslySetInnerHTML={{ __html: reveal.instructionsHtml }}
                           />
                         ) : reveal?.instructions ? (

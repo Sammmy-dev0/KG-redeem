@@ -21,6 +21,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     "--vault-secondary": colors.secondary_color,
     "--vault-card": colors.card_color,
     "--vault-accent": colors.accent_color,
+    "--vault-link": colors.link_color,
   } as React.CSSProperties;
 
   return (
