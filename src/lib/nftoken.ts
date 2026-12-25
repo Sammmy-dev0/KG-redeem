@@ -149,15 +149,16 @@ export function buildNfTokenLink(token: string): string {
   return `https://netflix.com/?nftoken=${encodeURIComponent(clean)}`;
 }
 
-/** Normalizes any stored NFToken URL to Netflix's root token consumer endpoint with safely encoded +, /, and = characters. */
-export function formatDeviceNfTokenUrl(rawUrl: string, _target?: "pc" | "mobile"): string {
+/** Normalizes NFToken URLs with safely encoded +, /, and = characters (uses /unsupported on Mobile so browsers open first instead of jumping straight into the Netflix app). */
+export function formatDeviceNfTokenUrl(rawUrl: string, target?: "pc" | "mobile"): string {
   const s = (rawUrl ?? "").trim();
   if (!s) return s;
   const match = s.match(/^https?:\/\/(?:www\.)?netflix\.com(?:\/[^?]*)?\?nftoken=([^\s&#]+)/i);
   if (!match) return s;
   const rawToken = match[1];
   const decoded = /%[0-9a-f]{2}/i.test(rawToken) ? decodeCookieValue(rawToken) : rawToken;
-  return `https://netflix.com/?nftoken=${encodeURIComponent(decoded)}`;
+  const path = target === "mobile" ? "/unsupported" : "/";
+  return `https://www.netflix.com${path}?nftoken=${encodeURIComponent(decoded)}`;
 }
 
 export type NetflixPlanTier = "premium" | "standard" | "basic" | "unknown";

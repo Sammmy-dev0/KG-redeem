@@ -797,17 +797,17 @@ describe("nftoken generator helpers", async () => {
     expect(res.uniqueRows).toHaveLength(3);
   });
 
-  it("normalizes NFToken URLs to root endpoint while preserving encoded +, /, and = tokens", async () => {
+  it("normalizes NFToken URLs to / on PC and /unsupported on Mobile while preserving encoded +, /, and = tokens", async () => {
     const { formatDeviceNfTokenUrl } = await import("@/lib/nftoken");
     const unencodedWithPlus = "https://netflix.com/?nftoken=Bgi/xOvc+AxLCAeMU=";
     expect(formatDeviceNfTokenUrl(unencodedWithPlus, "pc")).toBe(
-      "https://netflix.com/?nftoken=Bgi%2FxOvc%2BAxLCAeMU%3D"
+      "https://www.netflix.com/?nftoken=Bgi%2FxOvc%2BAxLCAeMU%3D"
     );
     expect(formatDeviceNfTokenUrl(unencodedWithPlus, "mobile")).toBe(
-      "https://netflix.com/?nftoken=Bgi%2FxOvc%2BAxLCAeMU%3D"
+      "https://www.netflix.com/unsupported?nftoken=Bgi%2FxOvc%2BAxLCAeMU%3D"
     );
     expect(formatDeviceNfTokenUrl("https://www.netflix.com/account?nftoken=Bgi%2FxOvc%2BA", "pc")).toBe(
-      "https://netflix.com/?nftoken=Bgi%2FxOvc%2BA"
+      "https://www.netflix.com/?nftoken=Bgi%2FxOvc%2BA"
     );
   });
 
