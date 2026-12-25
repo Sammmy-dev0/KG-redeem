@@ -802,4 +802,25 @@ describe("nftoken generator helpers", async () => {
     expect(formatDeviceNfTokenUrl(raw, "pc")).toBe("https://www.netflix.com/account?nftoken=Bgi%2FxOvcAxLCAeMU");
     expect(formatDeviceNfTokenUrl(raw, "mobile")).toBe("https://www.netflix.com/unsupported?nftoken=Bgi%2FxOvcAxLCAeMU");
   });
+
+  it("splits bulk pasted cookies across raw lines, divider blocks, and JSON arrays", async () => {
+    const { parseBulkCookieInput } = await import("@/lib/nftoken");
+
+    const multiRaw = [
+      "NetflixId=cookieA; SecureNetflixId=secA",
+      "NetflixId=cookieB; SecureNetflixId=secB",
+      "NetflixId=cookieC; SecureNetflixId=secC",
+    ].join("\n");
+    expect(parseBulkCookieInput(multiRaw)).toHaveLength(3);
+
+    const dividerNetscape = [
+      ".netflix.com\tTRUE\t/\tTRUE\t1799999999\tNetflixId\tnet1",
+      "---",
+      ".netflix.com\tTRUE\t/\tTRUE\t1799999999\tNetflixId\tnet2",
+    ].join("\n");
+    expect(parseBulkCookieInput(dividerNetscape)).toHaveLength(2);
+
+    const singleJsonArr = JSON.stringify([{ name: "NetflixId", value: "abc" }, { name: "nfvdid", value: "123" }]);
+    expect(parseBulkCookieInput(singleJsonArr)).toHaveLength(1);
+  });
 });

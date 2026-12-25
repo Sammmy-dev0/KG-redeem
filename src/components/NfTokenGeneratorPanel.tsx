@@ -1,12 +1,30 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Check, ClipboardPaste, Copy, ExternalLink, KeyRound, PackagePlus, Sparkles, Trash2, Upload } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import QRCode from "qrcode";
+import {
+  Check,
+  ClipboardPaste,
+  Copy,
+  Download,
+  ExternalLink,
+  FolderUp,
+  KeyRound,
+  PackagePlus,
+  QrCode,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+  Zap,
+} from "lucide-react";
+import { parseBulkCookieInput } from "@/lib/nftoken";
 
 type AdminApiFn = (path: string, body?: unknown) => Promise<any>;
 
 type GeneratedItem = {
   id: string;
+  label?: string;
   token: string;
   loginUrl: string;
   expiresUnix: number | null;
@@ -15,6 +33,23 @@ type GeneratedItem = {
   rawCookie: string;
   createdAt: string;
 };
+
+type BulkQueueRow = {
+  id: string;
+  label: string;
+  rawCookie: string;
+  ok: boolean;
+  loginUrl?: string;
+  token?: string;
+  expiresIso?: string | null;
+  error?: string;
+};
+
+type QrTarget = {
+  label: string;
+  url: string;
+  dataUrl: string;
+} | null;
 
 function formatRemaining(expiresIso: string | null): string {
   if (!expiresIso) return "Unknown expiry";
@@ -41,17 +76,39 @@ export default function NfTokenGeneratorPanel({
   btn: string;
   ghost: string;
 }) {
+  const [mode, setMode] = useState<"bulk" | "single">("bulk");
+
+  // Shared product & stock preferences
+  const [products, setProducts] = useState<{ id: string; name: string; category?: string | null }[]>([]);
+  const [saveProductId, setSaveProductId] = useState("");
+  const [keepCookies, setKeepCookies] = useState(true);
+  const [skipDuplicates, setSkipDuplicates] = useState(true);
+  const [autoPushValid, setAutoPushValid] = useState(false);
+
+  // Single mode state
   const [cookieText, setCookieText] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [result, setResult] = useState<GeneratedItem | null>(null);
   const [history, setHistory] = useState<GeneratedItem[]>([]);
-  const [copiedKey, setCopiedKey] = useState("");
-  const [products, setProducts] = useState<{ id: string; name: string; category?: string | null }[]>([]);
-  const [saveProductId, setSaveProductId] = useState("");
-  const [saveCookieToo, setSaveCookieToo] = useState(true);
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveMsg, setSaveMsg] = useState("");
+
+  // Bulk mode state
+  const [uploadedFiles, setUploadedFiles] = useState<{ id: string; label: string; rawText: string }[]>([]);
+  const [bulkPaste, setBulkPaste] = useState("");
+  const [dragActive, setDragActive] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkTotal, setBulkTotal] = useState(0);
+  const [bulkChecked, setBulkChecked] = useState(0);
+  const [bulkResults, setBulkResults] = useState<BulkQueueRow[]>([]);
+  const [bulkErr, setBulkErr] = useState("");
+  const [bulkStockBusy, setBulkStockBusy] = useState(false);
+  const [bulkStockMsg, setBulkStockMsg] = useState("");
+
+  // UI helpers
+  const [copiedKey, setCopiedKey] = useState("");
+  const [qrTarget, setQrTarget] = useState<QrTarget>(null);
 
   useEffect(() => {
     api("products")
@@ -74,7 +131,21 @@ export default function NfTokenGeneratorPanel({
     }
   }
 
-  async function handlePaste() {
+  async function openQrModal(label: string, url: string) {
+    try {
+      const dataUrl = await QRCode.toDataURL(url, {
+        width: 240,
+        margin: 2,
+        color: { dark: "#09090b", light: "#ffffff" },
+      });
+      setQrTarget({ label, url, dataUrl });
+    } catch {
+      setErr("Could not render QR code.");
+    }
+  }
+
+  /* ------------------ SINGLE MODE HANDLERS ------------------ */
+  async function handlePasteSingle() {
     setErr("");
     try {
       const txt = await navigator.clipboard.readText();
@@ -84,7 +155,7 @@ export default function NfTokenGeneratorPanel({
     }
   }
 
-  function handleFile(file: File) {
+  function handleFileSingle(file: File) {
     setErr("");
     const reader = new FileReader();
     reader.onload = () => {
@@ -94,7 +165,7 @@ export default function NfTokenGeneratorPanel({
     reader.readAsText(file);
   }
 
-  async function handleGenerate(e: React.FormEvent) {
+  async function handleGenerateSingle(e: React.FormEvent) {
     e.preventDefault();
     if (!cookieText.trim() || busy) return;
     setBusy(true);
@@ -122,7 +193,7 @@ export default function NfTokenGeneratorPanel({
     }
   }
 
-  async function handleSaveToStock() {
+  async function handleSaveSingleToStock() {
     if (!result || !saveProductId || saveBusy) return;
     setSaveBusy(true);
     setErr("");
@@ -131,11 +202,11 @@ export default function NfTokenGeneratorPanel({
       await api("stock/add", {
         productId: saveProductId,
         nfTokenUrl: result.loginUrl,
-        ...(saveCookieToo ? { nfCookie: result.rawCookie } : {}),
-        allowDuplicates: false,
+        ...(keepCookies ? { nfCookie: result.rawCookie } : {}),
+        allowDuplicates: !skipDuplicates,
       });
       const prodName = products.find((p) => p.id === saveProductId)?.name || "product";
-      setSaveMsg(`Saved to "${prodName}" stock! Customers can open NFToken + netflix.com/tv2 in My Inventory.`);
+      setSaveMsg(`Saved to "${prodName}" stock! Customers can open NFToken + Login TV in My Inventory.`);
     } catch (e: unknown) {
       setErr((e as Error)?.message || "Could not save item to stock.");
     } finally {
@@ -143,234 +214,622 @@ export default function NfTokenGeneratorPanel({
     }
   }
 
+  /* ------------------ BULK MODE HANDLERS ------------------ */
+  async function ingestFiles(fileList: FileList | File[]) {
+    setBulkErr("");
+    const arr = Array.from(fileList).slice(0, 200);
+    const loaded = await Promise.all(
+      arr.map(async (f, idx) => ({
+        id: `file-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        label: f.name,
+        rawText: await f.text(),
+      }))
+    );
+    setUploadedFiles((prev) => [...prev, ...loaded]);
+  }
+
+  const parsedPasteEntries = useMemo(() => parseBulkCookieInput(bulkPaste), [bulkPaste]);
+  const queuedCount = uploadedFiles.length + parsedPasteEntries.length;
+
+  const validBulkRows = useMemo(() => bulkResults.filter((r) => r.ok && r.loginUrl), [bulkResults]);
+  const deadBulkCount = useMemo(() => bulkResults.filter((r) => !r.ok).length, [bulkResults]);
+
+  async function pushValidRowsToStock(rowsToPush: BulkQueueRow[]) {
+    const valid = rowsToPush.filter((r) => r.ok && r.loginUrl);
+    if (!valid.length || !saveProductId) return;
+    setBulkStockBusy(true);
+    setBulkErr("");
+    setBulkStockMsg("");
+    try {
+      const res = await api("nftoken/bulk-stock", {
+        productId: saveProductId,
+        skipDuplicates,
+        keepCookies,
+        entries: valid.map((v) => ({
+          nfTokenUrl: v.loginUrl!,
+          ...(keepCookies ? { nfCookie: v.rawCookie } : {}),
+        })),
+      });
+      const prodName = products.find((p) => p.id === saveProductId)?.name || "product";
+      setBulkStockMsg(
+        `Added ${res.added} valid item(s) to "${prodName}" stock!${
+          res.skippedDuplicates ? ` (${res.skippedDuplicates} duplicate(s) skipped)` : ""
+        }`
+      );
+    } catch (e: unknown) {
+      setBulkErr((e as Error)?.message || "Could not push items to stock.");
+    } finally {
+      setBulkStockBusy(false);
+    }
+  }
+
+  async function handleRunBulk() {
+    if (bulkBusy) return;
+    const queue = [
+      ...uploadedFiles.map((f) => ({ id: f.id, label: f.label, cookieText: f.rawText })),
+      ...parsedPasteEntries.map((p, idx) => ({
+        id: `${p.id}-${idx}`,
+        label: p.label,
+        cookieText: p.rawText,
+      })),
+    ];
+    if (!queue.length) {
+      setBulkErr("Drop cookie files or paste at least one cookie above.");
+      return;
+    }
+
+    setBulkBusy(true);
+    setBulkErr("");
+    setBulkStockMsg("");
+    setBulkTotal(queue.length);
+    setBulkChecked(0);
+    setBulkResults([]);
+
+    const accumulated: BulkQueueRow[] = [];
+    const CHUNK_SIZE = 8;
+
+    try {
+      for (let i = 0; i < queue.length; i += CHUNK_SIZE) {
+        const chunk = queue.slice(i, i + CHUNK_SIZE);
+        const res = await api("nftoken/generate-batch", { items: chunk });
+        const rows: BulkQueueRow[] = (res?.results ?? []).map((r: any, idx: number) => {
+          const orig = chunk[idx];
+          return {
+            id: r.id || orig?.id || `${i + idx}`,
+            label: r.label || orig?.label || `Item ${i + idx + 1}`,
+            rawCookie: orig?.cookieText ?? "",
+            ok: Boolean(r.ok),
+            loginUrl: r.loginUrl,
+            token: r.token,
+            expiresIso: r.expiresIso ?? null,
+            error: r.error,
+          };
+        });
+        accumulated.push(...rows);
+        setBulkResults([...accumulated]);
+        setBulkChecked(accumulated.length);
+      }
+
+      if (autoPushValid && saveProductId && accumulated.some((r) => r.ok && r.loginUrl)) {
+        await pushValidRowsToStock(accumulated);
+      }
+    } catch (e: unknown) {
+      setBulkErr((e as Error)?.message || "Batch check failed partway through.");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  function exportValidTxt() {
+    if (!validBulkRows.length) return;
+    const text = validBulkRows.map((r) => `${r.loginUrl}  # ${r.label}`).join("\n");
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `nftoken-links-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const pct = bulkTotal > 0 ? Math.min(100, Math.round((bulkChecked / bulkTotal) * 100)) : 0;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-white">Netflix NFToken Generator</h1>
           <p className="mt-0.5 text-xs text-[#a1a1aa]">
-            Convert Netflix cookies (<code className="font-mono">NetflixId</code>, Netscape <code className="font-mono">.txt</code>, or Cookie-Editor JSON) into an instant <code className="font-mono">?nftoken=</code> login URL.
+            Check cookies in bulk, inspect QR codes, and add all valid NFToken accounts to product stock in one click.
           </p>
+        </div>
+
+        <div className="inline-flex rounded-[12px] border border-white/15 bg-black/30 p-1 text-xs">
+          <button
+            type="button"
+            onClick={() => setMode("bulk")}
+            className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 font-semibold transition ${
+              mode === "bulk" ? "bg-white text-[#151717] shadow-sm" : "text-[#a1a1aa] hover:text-white"
+            }`}
+          >
+            <Zap className="h-3.5 w-3.5" /> Bulk Auto-Check &amp; Stock
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("single")}
+            className={`inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-2 font-semibold transition ${
+              mode === "single" ? "bg-white text-[#151717] shadow-sm" : "text-[#a1a1aa] hover:text-white"
+            }`}
+          >
+            <KeyRound className="h-3.5 w-3.5" /> Single Cookie
+          </button>
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
-        {/* INPUT CARD */}
-        <form onSubmit={handleGenerate} className={`${card} space-y-4`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 font-semibold">
-              <KeyRound className="h-4 w-4 text-[#2d79f3]" />
-              Paste Cookie Input
-            </h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={handlePaste} className={`${ghost} inline-flex items-center gap-1.5 text-xs`}>
-                <ClipboardPaste className="h-3.5 w-3.5" /> Paste
-              </button>
-              <label className={`${ghost} inline-flex cursor-pointer items-center gap-1.5 text-xs`}>
-                <Upload className="h-3.5 w-3.5" /> Upload .txt / .json
+      {mode === "bulk" ? (
+        <div className="grid gap-6 lg:grid-cols-[0.95fr_1.15fr]">
+          {/* LEFT: BULK COOKIE INPUT + TARGET STOCK OPTIONS */}
+          <div className={`${card} space-y-4`}>
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragActive(false);
+                if (e.dataTransfer.files?.length) void ingestFiles(e.dataTransfer.files);
+              }}
+              className={`rounded-[14px] border-[1.5px] border-dashed p-5 text-center transition ${
+                dragActive ? "border-[#2d79f3] bg-[#2d79f3]/10" : "border-[#ecedec] bg-[#f8f9fa]"
+              }`}
+            >
+              <FolderUp className="mx-auto mb-2 h-6 w-6 text-[#2d79f3]" />
+              <p className="text-sm font-semibold text-[#151717]">Drop multiple cookie files (.txt / .json)</p>
+              <p className="mt-0.5 text-[11.5px] text-[#6b7280]">
+                Select 10, 50, or 100 Netscape / Cookie-Editor files at once
+              </p>
+              <label className={`${ghost} mt-3 inline-flex cursor-pointer items-center gap-1.5 text-xs`}>
+                <Upload className="h-3.5 w-3.5" /> Choose Files
                 <input
                   type="file"
+                  multiple
                   accept=".txt,.json,text/plain,application/json"
                   className="hidden"
                   onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) handleFile(file);
+                    if (e.target.files?.length) void ingestFiles(e.target.files);
                     e.target.value = "";
                   }}
                 />
               </label>
-              {cookieText && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCookieText("");
-                    setErr("");
-                  }}
-                  className={`${ghost} inline-flex items-center gap-1 text-xs`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" /> Clear
-                </button>
-              )}
-            </div>
-          </div>
 
-          <textarea
-            rows={9}
-            value={cookieText}
-            onChange={(e) => setCookieText(e.target.value)}
-            placeholder={
-              "Paste any supported format:\n1) NetflixId=v%3D3...; SecureNetflixId=...;\n2) Netscape cookies.txt lines\n3) Cookie-Editor JSON array or { \"NetflixId\": \"...\" }"
-            }
-            spellCheck={false}
-            className={`${inp} w-full font-mono text-xs leading-relaxed`}
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-[11px] text-[#6b7280]">
-              Cookies are processed securely on demand and never stored in logs.
-            </span>
-            <button
-              type="submit"
-              disabled={busy || !cookieText.trim()}
-              className={`${btn} inline-flex items-center gap-2`}
-            >
-              <Sparkles className="h-4 w-4" />
-              {busy ? "Generating Link…" : "Generate NFToken Link"}
-            </button>
-          </div>
-
-          {err && (
-            <p role="alert" className="rounded-[10px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
-              {err}
-            </p>
-          )}
-        </form>
-
-        {/* OUTPUT CARD */}
-        <div className={`${card} flex flex-col justify-between space-y-4`}>
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-semibold">Generated Login Link</h2>
-              {result && (
-                <span className="rounded-full border border-emerald-200 bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                  {formatRemaining(result.expiresIso)}
-                </span>
+              {uploadedFiles.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs">
+                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700">
+                    {uploadedFiles.length} file(s) queued
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setUploadedFiles([])}
+                    className="text-xs font-medium text-red-600 hover:underline"
+                  >
+                    Remove files
+                  </button>
+                </div>
               )}
             </div>
 
-            {!result ? (
-              <div className="rounded-[14px] border border-dashed border-[#ecedec] bg-[#f8f9fa] p-6 text-center text-xs text-[#6b7280]">
-                Paste your Netflix cookie on the left and click <strong>Generate NFToken Link</strong> to create a direct one-click login URL.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="rounded-[12px] border border-[#ecedec] bg-[#f8f9fa] p-3">
-                  <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-[#6b7280]">
-                    <span>Direct Login URL</span>
-                    <span>{result.expiresIso ? `Expires: ${new Date(result.expiresIso).toLocaleString()}` : ""}</span>
-                  </div>
-                  <p className="select-all break-all font-mono text-xs text-[#151717]">{result.loginUrl}</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => copyValue("url", result.loginUrl)}
-                      className={`${btn} inline-flex items-center gap-1.5 text-xs`}
-                    >
-                      {copiedKey === "url" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                      {copiedKey === "url" ? "Copied URL" : "Copy Login URL"}
-                    </button>
-                    <a
-                      href={result.loginUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`${ghost} inline-flex items-center gap-1.5 text-xs`}
-                    >
-                      Open Link <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                  </div>
-                </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-[#6b7280]">
+                Or paste multiple cookies (one <code className="font-mono">NetflixId=...</code> per line or blocks separated by <code className="font-mono">---</code>)
+              </label>
+              <textarea
+                rows={6}
+                value={bulkPaste}
+                onChange={(e) => setBulkPaste(e.target.value)}
+                placeholder={
+                  "NetflixId=v%3D3...; SecureNetflixId=...;\nNetflixId=v%3D3...; SecureNetflixId=...;\nNetflixId=v%3D3...; SecureNetflixId=...;"
+                }
+                spellCheck={false}
+                className={`${inp} w-full font-mono text-xs leading-relaxed`}
+              />
+            </div>
 
-                <div className="rounded-[12px] border border-[#ecedec] bg-[#f8f9fa] p-3">
-                  <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-[#6b7280]">
-                    <span>NFToken</span>
-                    <button
-                      type="button"
-                      onClick={() => copyValue("tok", result.token)}
-                      className="inline-flex items-center gap-1 text-[#2d79f3] hover:underline"
-                    >
-                      {copiedKey === "tok" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                      {copiedKey === "tok" ? "Copied" : "Copy Token"}
-                    </button>
-                  </div>
-                  <p className="select-all break-all font-mono text-[11px] text-[#6b7280]">{result.token}</p>
-                </div>
-
-                {result.detectedKeys.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#6b7280]">
-                    <span>Parsed cookies:</span>
-                    {result.detectedKeys.map((k) => (
-                      <span
-                        key={k}
-                        className="rounded-full border border-[#ecedec] bg-[#f8f9fa] px-2 py-0.5 font-mono text-[10.5px] text-[#151717]"
-                      >
-                        {k} ✓
-                      </span>
+            {products.length > 0 && (
+              <div className="space-y-2.5 rounded-[12px] border border-[#ecedec] bg-[#f8f9fa] p-3.5">
+                <label className="block text-xs font-semibold text-[#151717]">
+                  Target Product for 1-Click Stock Import
+                  <select
+                    value={saveProductId}
+                    onChange={(e) => setSaveProductId(e.target.value)}
+                    className={`${inp} mt-1.5 w-full text-xs`}
+                  >
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
                     ))}
-                  </div>
-                )}
+                  </select>
+                </label>
 
-                {products.length > 0 && (
-                  <div className="space-y-2.5 rounded-[12px] border border-[#ecedec] bg-[#f8f9fa] p-3">
-                    <p className="flex items-center gap-1.5 text-xs font-semibold text-[#151717]">
-                      <PackagePlus className="h-3.5 w-3.5 text-[#2d79f3]" />
-                      Push to Product Stock (for Customer TV &amp; Browser Login)
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        value={saveProductId}
-                        onChange={(e) => setSaveProductId(e.target.value)}
-                        className={`${inp} min-w-[180px] flex-1 text-xs`}
-                        aria-label="Target product"
-                      >
-                        {products.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        disabled={saveBusy || !saveProductId}
-                        onClick={handleSaveToStock}
-                        className={`${btn} inline-flex items-center gap-1.5 text-xs`}
-                      >
-                        <PackagePlus className="h-3.5 w-3.5" />
-                        {saveBusy ? "Saving…" : "Save to Stock"}
-                      </button>
-                    </div>
-                    <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#6b7280]">
-                      <input
-                        type="checkbox"
-                        checked={saveCookieToo}
-                        onChange={(e) => setSaveCookieToo(e.target.checked)}
-                        className="accent-[#2d79f3]"
-                      />
-                      Keep encrypted cookie attached so customers can refresh expired login links for TV pairing
-                    </label>
-                    {saveMsg && (
-                      <p className="rounded-[8px] border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11.5px] font-medium text-emerald-700">
-                        {saveMsg}
-                      </p>
-                    )}
-                  </div>
-                )}
+                <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[#6b7280]">
+                  <input
+                    type="checkbox"
+                    checked={keepCookies}
+                    onChange={(e) => setKeepCookies(e.target.checked)}
+                    className="accent-[#2d79f3]"
+                  />
+                  Keep encrypted cookie attached (enables customer &quot;Get a new login&quot;)
+                </label>
+
+                <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[#6b7280]">
+                  <input
+                    type="checkbox"
+                    checked={skipDuplicates}
+                    onChange={(e) => setSkipDuplicates(e.target.checked)}
+                    className="accent-[#2d79f3]"
+                  />
+                  Skip duplicates already in stock
+                </label>
+
+                <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-semibold text-[#151717]">
+                  <input
+                    type="checkbox"
+                    checked={autoPushValid}
+                    onChange={(e) => setAutoPushValid(e.target.checked)}
+                    className="accent-[#2d79f3]"
+                  />
+                  Auto-add all Valid accounts to stock as checking finishes
+                </label>
               </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={bulkBusy || queuedCount === 0}
+                onClick={handleRunBulk}
+                className={`${btn} inline-flex flex-1 items-center justify-center gap-2`}
+              >
+                <Zap className="h-4 w-4" />
+                {bulkBusy
+                  ? `Checking ${bulkChecked}/${bulkTotal}…`
+                  : `Check & Generate All (${queuedCount})`}
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => {
+                  setUploadedFiles([]);
+                  setBulkPaste("");
+                  setBulkResults([]);
+                  setBulkTotal(0);
+                  setBulkChecked(0);
+                  setBulkErr("");
+                  setBulkStockMsg("");
+                }}
+                className={`${ghost} inline-flex items-center gap-1 text-xs`}
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Clear
+              </button>
+            </div>
+
+            {bulkErr && (
+              <p role="alert" className="rounded-[10px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+                {bulkErr}
+              </p>
             )}
           </div>
 
-          {/* Supported Formats Help */}
-          <div className="rounded-[12px] border border-[#ecedec] bg-[#f8f9fa] p-3 text-[11.5px] text-[#6b7280]">
-            <p className="font-semibold text-[#151717]">Supported Cookie Formats</p>
-            <ul className="mt-1 list-disc space-y-0.5 pl-4">
-              <li>
-                <strong>Raw Header:</strong> <code className="font-mono">NetflixId=...; SecureNetflixId=...</code>
-              </li>
-              <li>
-                <strong>Netscape cookies.txt:</strong> Standard browser cookie export file
-              </li>
-              <li>
-                <strong>JSON Export:</strong> Cookie-Editor array or key-value object
-              </li>
-            </ul>
+          {/* RIGHT: BATCH RESULTS QUEUE + 1-CLICK BULK PUSH + QR */}
+          <div className={`${card} flex flex-col space-y-4`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="rounded-full border border-[#ecedec] bg-[#f8f9fa] px-2.5 py-1 font-semibold text-[#151717]">
+                  {bulkTotal > 0 ? `${bulkChecked}/${bulkTotal} Checked` : "Ready"}
+                </span>
+                <span className="rounded-full border border-emerald-200 bg-emerald-100 px-2.5 py-1 font-semibold text-emerald-800">
+                  {validBulkRows.length} Valid ✓
+                </span>
+                <span className="rounded-full border border-red-200 bg-red-100 px-2.5 py-1 font-semibold text-red-800">
+                  {deadBulkCount} Dead ✗
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {validBulkRows.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => copyValue("bulk-all", validBulkRows.map((r) => r.loginUrl!).join("\n"))}
+                      className={`${ghost} inline-flex items-center gap-1 text-xs`}
+                    >
+                      {copiedKey === "bulk-all" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedKey === "bulk-all" ? "Copied All" : "Copy Valid"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={exportValidTxt}
+                      className={`${ghost} inline-flex items-center gap-1 text-xs`}
+                    >
+                      <Download className="h-3.5 w-3.5" /> Export .txt
+                    </button>
+                    {products.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={bulkBusy || bulkStockBusy || !saveProductId}
+                        onClick={() => pushValidRowsToStock(bulkResults)}
+                        className={`${btn} inline-flex items-center gap-1.5 text-xs`}
+                      >
+                        <PackagePlus className="h-3.5 w-3.5" />
+                        {bulkStockBusy ? "Adding…" : `Add All Valid (${validBulkRows.length}) to Stock`}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+
+            {bulkTotal > 0 && (
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[#f4f5f7]">
+                <div
+                  className="h-full bg-[#2d79f3] transition-all duration-300"
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            )}
+
+            {bulkStockMsg && (
+              <p className="rounded-[10px] border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-700">
+                {bulkStockMsg}
+              </p>
+            )}
+
+            {bulkResults.length === 0 ? (
+              <div className="flex flex-1 items-center justify-center rounded-[14px] border border-dashed border-[#ecedec] bg-[#f8f9fa] p-8 text-center text-xs text-[#6b7280]">
+                Upload cookie files or paste multiple cookies on the left, then click{" "}
+                <strong className="mx-1">Check &amp; Generate All</strong> to verify and stock them in seconds.
+              </div>
+            ) : (
+              <div className="max-h-[460px] space-y-2 overflow-y-auto pr-1">
+                {bulkResults.map((row) => (
+                  <div
+                    key={row.id}
+                    className="flex flex-wrap items-center justify-between gap-2.5 rounded-[12px] border border-[#ecedec] bg-[#f8f9fa] p-2.5 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${
+                            row.ok
+                              ? "border-emerald-200 bg-emerald-100 text-emerald-800"
+                              : "border-red-200 bg-red-100 text-red-800"
+                          }`}
+                        >
+                          {row.ok ? "Valid ✓" : "Dead ✗"}
+                        </span>
+                        <span className="truncate font-semibold text-[#151717]">{row.label}</span>
+                      </div>
+                      <p className={`mt-1 truncate font-mono text-[11px] ${row.ok ? "text-[#6b7280]" : "text-red-600"}`}>
+                        {row.ok ? row.loginUrl : row.error}
+                      </p>
+                    </div>
+
+                    {row.ok && row.loginUrl && (
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => copyValue(row.id, row.loginUrl!)}
+                          className={`${ghost} inline-flex items-center gap-1 px-2.5 py-1 text-[11px]`}
+                        >
+                          {copiedKey === row.id ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                          {copiedKey === row.id ? "Copied" : "Copy"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openQrModal(row.label, row.loginUrl!)}
+                          className={`${ghost} inline-flex items-center gap-1 px-2.5 py-1 text-[11px]`}
+                          title="Show QR Code"
+                        >
+                          <QrCode className="h-3 w-3" /> QR
+                        </button>
+                        <a
+                          href={row.loginUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`${ghost} inline-flex items-center gap-1 px-2.5 py-1 text-[11px]`}
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
-      </div>
+      ) : (
+        /* === SINGLE COOKIE MODE (with QR Code added) === */
+        <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+          <form onSubmit={handleGenerateSingle} className={`${card} space-y-4`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 font-semibold">
+                <KeyRound className="h-4 w-4 text-[#2d79f3]" />
+                Paste Cookie Input
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={handlePasteSingle} className={`${ghost} inline-flex items-center gap-1.5 text-xs`}>
+                  <ClipboardPaste className="h-3.5 w-3.5" /> Paste
+                </button>
+                <label className={`${ghost} inline-flex cursor-pointer items-center gap-1.5 text-xs`}>
+                  <Upload className="h-3.5 w-3.5" /> Upload .txt / .json
+                  <input
+                    type="file"
+                    accept=".txt,.json,text/plain,application/json"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleFileSingle(file);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                {cookieText && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCookieText("");
+                      setErr("");
+                    }}
+                    className={`${ghost} inline-flex items-center gap-1 text-xs`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Clear
+                  </button>
+                )}
+              </div>
+            </div>
 
-      {/* RECENT SESSION LINKS */}
+            <textarea
+              rows={9}
+              value={cookieText}
+              onChange={(e) => setCookieText(e.target.value)}
+              placeholder={
+                "Paste any supported format:\n1) NetflixId=v%3D3...; SecureNetflixId=...;\n2) Netscape cookies.txt lines\n3) Cookie-Editor JSON array or { \"NetflixId\": \"...\" }"
+              }
+              spellCheck={false}
+              className={`${inp} w-full font-mono text-xs leading-relaxed`}
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[11px] text-[#6b7280]">
+                Cookies are processed securely on demand and never stored in logs.
+              </span>
+              <button
+                type="submit"
+                disabled={busy || !cookieText.trim()}
+                className={`${btn} inline-flex items-center gap-2`}
+              >
+                <Sparkles className="h-4 w-4" />
+                {busy ? "Generating Link…" : "Generate NFToken Link"}
+              </button>
+            </div>
+
+            {err && (
+              <p role="alert" className="rounded-[10px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+                {err}
+              </p>
+            )}
+          </form>
+
+          <div className={`${card} flex flex-col justify-between space-y-4`}>
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold">Generated Login Link</h2>
+                {result && (
+                  <span className="rounded-full border border-emerald-200 bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                    {formatRemaining(result.expiresIso)}
+                  </span>
+                )}
+              </div>
+
+              {!result ? (
+                <div className="rounded-[14px] border border-dashed border-[#ecedec] bg-[#f8f9fa] p-6 text-center text-xs text-[#6b7280]">
+                  Paste your Netflix cookie on the left and click <strong>Generate NFToken Link</strong> to create a direct login URL.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="rounded-[12px] border border-[#ecedec] bg-[#f8f9fa] p-3">
+                    <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-[#6b7280]">
+                      <span>Direct Login URL</span>
+                      <span>{result.expiresIso ? `Expires: ${new Date(result.expiresIso).toLocaleString()}` : ""}</span>
+                    </div>
+                    <p className="select-all break-all font-mono text-xs text-[#151717]">{result.loginUrl}</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => copyValue("url", result.loginUrl)}
+                        className={`${btn} inline-flex items-center gap-1.5 text-xs`}
+                      >
+                        {copiedKey === "url" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedKey === "url" ? "Copied URL" : "Copy Login URL"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openQrModal("Netflix Login URL", result.loginUrl)}
+                        className={`${ghost} inline-flex items-center gap-1.5 text-xs`}
+                      >
+                        <QrCode className="h-3.5 w-3.5" /> QR Code
+                      </button>
+                      <a
+                        href={result.loginUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`${ghost} inline-flex items-center gap-1.5 text-xs`}
+                      >
+                        Open Link <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    </div>
+                  </div>
+
+                  {products.length > 0 && (
+                    <div className="space-y-2.5 rounded-[12px] border border-[#ecedec] bg-[#f8f9fa] p-3">
+                      <p className="flex items-center gap-1.5 text-xs font-semibold text-[#151717]">
+                        <PackagePlus className="h-3.5 w-3.5 text-[#2d79f3]" />
+                        Push to Product Stock
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={saveProductId}
+                          onChange={(e) => setSaveProductId(e.target.value)}
+                          className={`${inp} min-w-[180px] flex-1 text-xs`}
+                          aria-label="Target product"
+                        >
+                          {products.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={saveBusy || !saveProductId}
+                          onClick={handleSaveSingleToStock}
+                          className={`${btn} inline-flex items-center gap-1.5 text-xs`}
+                        >
+                          <PackagePlus className="h-3.5 w-3.5" />
+                          {saveBusy ? "Saving…" : "Save to Stock"}
+                        </button>
+                      </div>
+                      <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#6b7280]">
+                        <input
+                          type="checkbox"
+                          checked={keepCookies}
+                          onChange={(e) => setKeepCookies(e.target.checked)}
+                          className="accent-[#2d79f3]"
+                        />
+                        Keep encrypted cookie attached for customer link refreshes
+                      </label>
+                      {saveMsg && (
+                        <p className="rounded-[8px] border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11.5px] font-medium text-emerald-700">
+                          {saveMsg}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RECENT SESSION LINKS (with QR Code button) */}
       {history.length > 0 && (
         <div className={`${card} space-y-3`}>
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold">Recent Links (This Session)</h2>
+            <h2 className="font-semibold">Recent Single Links (This Session)</h2>
             <button type="button" onClick={() => setHistory([])} className={`${ghost} text-xs`}>
               Clear History
             </button>
@@ -384,7 +843,7 @@ export default function NfTokenGeneratorPanel({
                     Generated {new Date(item.createdAt).toLocaleTimeString()} · {formatRemaining(item.expiresIso)}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => copyValue(item.id, item.loginUrl)}
@@ -392,6 +851,13 @@ export default function NfTokenGeneratorPanel({
                   >
                     {copiedKey === item.id ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                     {copiedKey === item.id ? "Copied" : "Copy URL"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openQrModal("Netflix Login URL", item.loginUrl)}
+                    className={`${ghost} inline-flex items-center gap-1 text-xs`}
+                  >
+                    <QrCode className="h-3.5 w-3.5" /> QR
                   </button>
                   <a
                     href={item.loginUrl}
@@ -404,6 +870,45 @@ export default function NfTokenGeneratorPanel({
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* QR CODE MODAL (#6) */}
+      {qrTarget && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={(e) => e.target === e.currentTarget && setQrTarget(null)}
+        >
+          <div className={`${card} w-full max-w-sm space-y-4 text-center`}>
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-sm font-semibold">Scan to Open Netflix Login</strong>
+              <button type="button" onClick={() => setQrTarget(null)} className={`${ghost} p-1.5`}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="truncate text-xs text-[#6b7280]">{qrTarget.label}</p>
+            <div className="mx-auto inline-block rounded-2xl border border-[#ecedec] bg-white p-3 shadow-sm">
+              <img src={qrTarget.dataUrl} alt="NFToken Login QR Code" className="h-52 w-52" />
+            </div>
+            <p className="break-all font-mono text-[10.5px] text-[#6b7280]">{qrTarget.url}</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => copyValue("qr-url", qrTarget.url)}
+                className={`${btn} inline-flex items-center gap-1.5 text-xs`}
+              >
+                {copiedKey === "qr-url" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedKey === "qr-url" ? "Copied URL" : "Copy URL"}
+              </button>
+              <a
+                href={qrTarget.dataUrl}
+                download="netflix-login-qr.png"
+                className={`${ghost} inline-flex items-center gap-1.5 text-xs`}
+              >
+                <Download className="h-3.5 w-3.5" /> Save PNG
+              </a>
+            </div>
           </div>
         </div>
       )}

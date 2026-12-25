@@ -228,6 +228,111 @@ export async function generateNfTokenFromRaw(rawText: string): Promise<NfTokenRe
   return fetchNfToken(cookieDict);
 }
 
+export type BulkCookieEntry = {
+  id: string;
+  label: string;
+  rawText: string;
+};
+
+/** Splits pasted text containing multiple NetflixId lines, divider blocks, or JSON cookie entries. */
+export function parseBulkCookieInput(rawText: string): BulkCookieEntry[] {
+  const text = (rawText ?? "").trim();
+  if (!text) return [];
+
+  // 1. Check JSON first
+  if (text.startsWith("[") || text.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(text);
+      if (Array.isArray(parsed)) {
+        // Cookie-Editor export array: [{ name, value }, ...] -> single account
+        if (parsed.some((x) => x && typeof x === "object" && "name" in x && "value" in x)) {
+          return [{ id: "json-1", label: "Pasted JSON Cookie", rawText: text }];
+        }
+        // Array of per-account objects: [{ NetflixId: "..." }, { cookies: [...] }]
+        const out: BulkCookieEntry[] = [];
+        parsed.forEach((item, idx) => {
+          if (item && typeof item === "object") {
+            out.push({
+              id: `json-${idx + 1}`,
+              label: `JSON Account #${idx + 1}`,
+              rawText: JSON.stringify(item),
+            });
+          }
+        });
+        if (out.length > 0) return out;
+      } else if (parsed && typeof parsed === "object") {
+        return [{ id: "json-1", label: "Pasted JSON Cookie", rawText: text }];
+      }
+    } catch {
+      // Not valid single JSON — fall through to line/block splitting
+    }
+  }
+
+  // 2. Split explicit divider blocks (--- or ===) if present
+  const dividerBlocks = text
+    .split(/\r?\n\s*(?:-{3,}|={3,})\s*\r?\n/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+
+  if (dividerBlocks.length > 1) {
+    return dividerBlocks.map((block, idx) => ({
+      id: `block-${idx + 1}`,
+      label: `Block #${idx + 1}`,
+      rawText: block,
+    }));
+  }
+
+  // 3. Check blank-line separated Netscape / multi-line cookie blocks
+  const blankBlocks = text
+    .split(/\r?\n\s*\r?\n/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+
+  if (blankBlocks.length > 1 && blankBlocks.every((b) => /NetflixId/i.test(b))) {
+    const out: BulkCookieEntry[] = [];
+    blankBlocks.forEach((block, bIdx) => {
+      const linesWithId = block
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && !l.startsWith("#") && /NetflixId=/i.test(l));
+      if (linesWithId.length > 1 && !linesWithId[0].includes("\t")) {
+        linesWithId.forEach((l, lIdx) => {
+          out.push({
+            id: `b${bIdx + 1}-l${lIdx + 1}`,
+            label: `Line ${out.length + 1}`,
+            rawText: l,
+          });
+        });
+      } else {
+        out.push({
+          id: `block-${bIdx + 1}`,
+          label: `Block #${bIdx + 1}`,
+          rawText: block,
+        });
+      }
+    });
+    return out;
+  }
+
+  // 4. Single block with multiple lines each containing `NetflixId=` (raw cookie per line)
+  const rawLines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"));
+
+  const netIdLines = rawLines.filter((l) => !l.includes("\t") && /(?:^|[;\s,])NetflixId=/i.test(l));
+  if (netIdLines.length > 1) {
+    return netIdLines.map((line, idx) => ({
+      id: `line-${idx + 1}`,
+      label: `Line ${idx + 1}`,
+      rawText: line,
+    }));
+  }
+
+  // 5. Fallback: treat entire text as 1 cookie entry (e.g. one Netscape cookies.txt file)
+  return [{ id: "single-1", label: "Pasted Cookie", rawText: text }];
+}
+
 const NFTOKEN_URL_RE = /https?:\/\/(?:www\.)?netflix\.com\/\?nftoken=[^\s"'<>]+/i;
 
 /** Sanitizes credentials for customer responses so raw Netflix cookies are never leaked. */

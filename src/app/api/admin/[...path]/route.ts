@@ -128,6 +128,8 @@ const redact = (b: Record<string, unknown>) =>
           "cookieText",
           "nfCookie",
           "nfTokenUrl",
+          "items",
+          "entries",
         ].includes(k)
     )
   );
@@ -2800,6 +2802,142 @@ async function route(method: string, path: string, req: Request, body: Record<st
       } catch (err) {
         return J({ error: (err as Error).message || "Failed to generate NFToken." }, 400);
       }
+    }
+
+    case "POST nftoken/generate-batch": {
+      const d = z
+        .object({
+          items: z
+            .array(
+              z.object({
+                id: z.string().min(1).max(80),
+                label: z.string().max(200),
+                cookieText: z.string().min(1).max(100_000),
+              })
+            )
+            .min(1)
+            .max(20),
+        })
+        .parse(body);
+
+      const results = new Array(d.items.length);
+      let cursor = 0;
+      const concurrency = Math.min(5, d.items.length);
+
+      await Promise.all(
+        Array.from({ length: concurrency }, async () => {
+          while (cursor < d.items.length) {
+            const idx = cursor++;
+            const item = d.items[idx];
+            try {
+              const res = await generateNfTokenFromRaw(item.cookieText);
+              results[idx] = { id: item.id, label: item.label, ok: true, ...res };
+            } catch (err) {
+              results[idx] = {
+                id: item.id,
+                label: item.label,
+                ok: false,
+                error: (err as Error)?.message || "Invalid or expired cookie",
+              };
+            }
+          }
+        })
+      );
+
+      return J({ results });
+    }
+
+    case "POST nftoken/bulk-stock": {
+      const d = z
+        .object({
+          productId: uuid,
+          skipDuplicates: z.boolean().default(true),
+          keepCookies: z.boolean().default(true),
+          entries: z
+            .array(
+              z.object({
+                nfTokenUrl: z.string().regex(/^https?:\/\/(?:www\.)?netflix\.com\/\?nftoken=\S+$/i).max(1000),
+                nfCookie: z.string().max(15000).optional(),
+              })
+            )
+            .min(1)
+            .max(1000),
+        })
+        .parse(body);
+
+      const rowsToInsert: { serialized: string; hashBuf: Buffer }[] = [];
+      const seenBatch = new Set<string>();
+      let inBatchDuplicates = 0;
+
+      for (const entry of d.entries) {
+        const serialized = serializePayload({
+          nfTokenUrl: entry.nfTokenUrl.trim(),
+          ...(d.keepCookies && entry.nfCookie?.trim() ? { nfCookie: entry.nfCookie.trim() } : {}),
+        });
+        const norm = normalizePayloadForHash(serialized);
+        const hashBuf = hmac(norm);
+        const hexKey = hashBuf.toString("hex");
+        if (d.skipDuplicates && seenBatch.has(hexKey)) {
+          inBatchDuplicates++;
+          continue;
+        }
+        seenBatch.add(hexKey);
+        rowsToInsert.push({ serialized, hashBuf });
+      }
+
+      const db = await pool.connect();
+      let added = 0;
+      let existingDuplicates = 0;
+      try {
+        await db.query("BEGIN");
+        const existingSet = new Set<string>();
+        if (d.skipDuplicates && rowsToInsert.length > 0) {
+          const { rows: matches } = await db.query(
+            `SELECT DISTINCT payload_hash FROM inventory WHERE product_id = $1 AND payload_hash = ANY($2)`,
+            [d.productId, rowsToInsert.map((r) => r.hashBuf)]
+          );
+          for (const m of matches) {
+            if (Buffer.isBuffer(m.payload_hash)) existingSet.add(m.payload_hash.toString("hex"));
+          }
+        }
+
+        for (const r of rowsToInsert) {
+          if (d.skipDuplicates && existingSet.has(r.hashBuf.toString("hex"))) {
+            existingDuplicates++;
+            continue;
+          }
+          await db.query(
+            `INSERT INTO inventory (product_id, payload_enc, payload_hash) VALUES ($1, $2, $3)`,
+            [d.productId, encrypt(r.serialized), r.hashBuf]
+          );
+          added++;
+        }
+
+        if (added > 0) {
+          await logStockHistory(db, {
+            productId: d.productId,
+            adminId: admin.id,
+            action: "bulk_added",
+            delta: added,
+            details: `Bulk NFToken import: ${added} added (${inBatchDuplicates + existingDuplicates} duplicate(s) skipped)`,
+          });
+        }
+        await db.query("COMMIT");
+      } catch (e: unknown) {
+        await db.query("ROLLBACK").catch(() => {});
+        return J({ error: (e as Error).message }, 400);
+      } finally {
+        db.release();
+      }
+
+      return J(
+        {
+          ok: true,
+          added,
+          skippedDuplicates: inBatchDuplicates + existingDuplicates,
+        },
+        201
+      );
     }
   }
 
