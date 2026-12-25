@@ -109,8 +109,6 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
   const [copiedId, setCopiedId] = useState<string>("");
 
   // Per-item action UI state
-  const [confirmReplaceId, setConfirmReplaceId] = useState<string | null>(null);
-  const [replaceReason, setReplaceReason] = useState<Record<string, string>>({});
   const [replacingId, setReplacingId] = useState<string | null>(null);
   const [transferOpenId, setTransferOpenId] = useState<string | null>(null);
   const [transferRecipient, setTransferRecipient] = useState<Record<string, string>>({});
@@ -181,16 +179,14 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
   async function handleReplace(orderId: string) {
     if (replacingId) return;
     setReplacingId(orderId);
-    const reason = replaceReason[orderId]?.trim() || undefined;
     const timezone = getClientTimeZone();
     const r = await fetch(`/api/inventory/${orderId}/replace`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-timezone": timezone },
-      body: JSON.stringify({ reason, timezone }),
+      body: JSON.stringify({ timezone }),
     });
     const d = await r.json().catch(() => ({}));
     setReplacingId(null);
-    setConfirmReplaceId(null);
 
     if (!r.ok) {
       setFeedback((prev) => ({
@@ -200,7 +196,6 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
       return;
     }
 
-    setReplaceReason((prev) => ({ ...prev, [orderId]: "" }));
     setNfLinks((prev) => {
       const next = { ...prev };
       delete next[orderId];
@@ -910,50 +905,19 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
                       </button>
                     )}
 
-                    {confirmReplaceId !== it.id ? (
-                      <button
-                        type="button"
-                        disabled={!reveal || remaining <= 0 || replacingId === it.id}
-                        onClick={() => setConfirmReplaceId(it.id)}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-[var(--vault-secondary)] px-3.5 py-2.5 text-xs font-medium text-white transition hover:border-[var(--vault-accent)]/60 hover:bg-white/5 disabled:opacity-50"
-                      >
-                        <RefreshCw className={`h-3.5 w-3.5 ${replacingId === it.id ? "animate-spin" : ""}`} />
-                        Get different account
-                      </button>
-                    ) : (
-                      <div className="space-y-2 rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 text-xs">
-                        <p className="font-medium text-amber-200">
-                          {isTvMode
-                            ? "Switch & auto-check stock for a valid NFToken?"
-                            : "Replace this account from stock?"}
-                        </p>
-                        <input
-                          value={replaceReason[it.id] ?? ""}
-                          onChange={(e) =>
-                            setReplaceReason((prev) => ({ ...prev, [it.id]: e.target.value }))
-                          }
-                          placeholder="Optional reason"
-                          className="w-full rounded-lg border border-white/15 bg-[var(--vault-bg)] px-2.5 py-1.5 text-xs text-white placeholder:text-[#A5B5A9]/60 outline-none focus:border-amber-400"
-                        />
-                        <div className="flex gap-1.5">
-                          <button
-                            type="button"
-                            disabled={replacingId === it.id}
-                            onClick={() => handleReplace(it.id)}
-                            className="flex-1 rounded-lg bg-amber-400 px-2.5 py-1.5 font-semibold text-[#071B10] disabled:opacity-50"
-                          >
-                            {replacingId === it.id ? (isTvMode ? "Checking…" : "Replacing…") : "Confirm"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmReplaceId(null)}
-                            className="rounded-lg border border-white/15 px-2.5 py-1.5 text-white hover:bg-white/10"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    <button
+                      type="button"
+                      disabled={!reveal || remaining <= 0 || replacingId === it.id}
+                      onClick={() => handleReplace(it.id)}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-[var(--vault-secondary)] px-3.5 py-2.5 text-xs font-medium text-white transition hover:border-[var(--vault-accent)]/60 hover:bg-white/5 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${replacingId === it.id ? "animate-spin" : ""}`} />
+                      {replacingId === it.id
+                        ? isTvMode
+                          ? "Checking stock…"
+                          : "Switching…"
+                        : "Get different account"}
+                    </button>
 
                     {it.transferable && (
                       <button
