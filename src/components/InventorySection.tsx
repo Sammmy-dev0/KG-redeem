@@ -753,7 +753,7 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
                                   </li>
                                   <li>
                                     In the same signed-in browser, click{" "}
-                                    <strong className="text-white">2. Open netflix.com/tv2</strong> and enter the code shown on your TV.
+                                    <strong className="text-white">2. Login TV</strong> and enter the code shown on your TV.
                                   </li>
                                 </ol>
 
@@ -794,7 +794,7 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
                                     rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-white transition hover:border-white/35"
                                   >
-                                    2. Open netflix.com/tv2 <ExternalLink className="h-3.5 w-3.5" />
+                                    2. Login TV <ExternalLink className="h-3.5 w-3.5" />
                                   </a>
 
                                   {activeNfUrl && (
