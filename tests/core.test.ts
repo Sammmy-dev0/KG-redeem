@@ -757,8 +757,9 @@ describe("nftoken generator helpers", async () => {
     expect(extractCookieDict(jsonObj)).toEqual({ NetflixId: "nestedObjToken" });
   });
 
-  it("builds valid netflix.com nftoken links and rejects missing NetflixId", async () => {
+  it("builds valid URL-encoded netflix.com nftoken links and rejects missing NetflixId", async () => {
     expect(buildNfTokenLink("ABC123TOKEN")).toBe("https://netflix.com/?nftoken=ABC123TOKEN");
+    expect(buildNfTokenLink("Bgi/xOvc+A==")).toBe("https://netflix.com/?nftoken=Bgi%2FxOvc%2BA%3D%3D");
     await expect(fetchNfToken({ SecureNetflixId: "onlySec" })).rejects.toThrow(/Missing required cookie: NetflixId/);
   });
 
@@ -796,11 +797,18 @@ describe("nftoken generator helpers", async () => {
     expect(res.uniqueRows).toHaveLength(3);
   });
 
-  it("formats NFToken URLs for desktop (/account) vs mobile (/unsupported) handoff", async () => {
+  it("normalizes NFToken URLs to root endpoint while preserving encoded +, /, and = tokens", async () => {
     const { formatDeviceNfTokenUrl } = await import("@/lib/nftoken");
-    const raw = "https://netflix.com/?nftoken=Bgi%2FxOvcAxLCAeMU";
-    expect(formatDeviceNfTokenUrl(raw, "pc")).toBe("https://www.netflix.com/account?nftoken=Bgi%2FxOvcAxLCAeMU");
-    expect(formatDeviceNfTokenUrl(raw, "mobile")).toBe("https://www.netflix.com/unsupported?nftoken=Bgi%2FxOvcAxLCAeMU");
+    const unencodedWithPlus = "https://netflix.com/?nftoken=Bgi/xOvc+AxLCAeMU=";
+    expect(formatDeviceNfTokenUrl(unencodedWithPlus, "pc")).toBe(
+      "https://netflix.com/?nftoken=Bgi%2FxOvc%2BAxLCAeMU%3D"
+    );
+    expect(formatDeviceNfTokenUrl(unencodedWithPlus, "mobile")).toBe(
+      "https://netflix.com/?nftoken=Bgi%2FxOvc%2BAxLCAeMU%3D"
+    );
+    expect(formatDeviceNfTokenUrl("https://www.netflix.com/account?nftoken=Bgi%2FxOvc%2BA", "pc")).toBe(
+      "https://netflix.com/?nftoken=Bgi%2FxOvc%2BA"
+    );
   });
 
   it("splits bulk pasted cookies across raw lines, divider blocks, and JSON arrays", async () => {

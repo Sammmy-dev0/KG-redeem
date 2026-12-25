@@ -145,17 +145,19 @@ export function extractCookieDict(rawText: string): Record<string, string> {
 }
 
 export function buildNfTokenLink(token: string): string {
-  return `https://netflix.com/?nftoken=${token}`;
+  const clean = /%[0-9a-f]{2}/i.test(token) ? decodeCookieValue(token) : token;
+  return `https://netflix.com/?nftoken=${encodeURIComponent(clean)}`;
 }
 
-/** Transforms a base NFToken URL into desktop (/account) or mobile app handoff (/unsupported) path without altering token encoding. */
-export function formatDeviceNfTokenUrl(rawUrl: string, target: "pc" | "mobile"): string {
+/** Normalizes any stored NFToken URL to Netflix's root token consumer endpoint with safely encoded +, /, and = characters. */
+export function formatDeviceNfTokenUrl(rawUrl: string, _target?: "pc" | "mobile"): string {
   const s = (rawUrl ?? "").trim();
   if (!s) return s;
-  const match = s.match(/^https?:\/\/(?:www\.)?netflix\.com(?:\/[^?]*)?\?nftoken=([^\s#]+)/i);
+  const match = s.match(/^https?:\/\/(?:www\.)?netflix\.com(?:\/[^?]*)?\?nftoken=([^\s&#]+)/i);
   if (!match) return s;
-  const path = target === "mobile" ? "/unsupported" : "/account";
-  return `https://www.netflix.com${path}?nftoken=${match[1]}`;
+  const rawToken = match[1];
+  const decoded = /%[0-9a-f]{2}/i.test(rawToken) ? decodeCookieValue(rawToken) : rawToken;
+  return `https://netflix.com/?nftoken=${encodeURIComponent(decoded)}`;
 }
 
 export type NetflixPlanTier = "premium" | "standard" | "basic" | "unknown";
