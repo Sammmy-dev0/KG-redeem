@@ -1,6 +1,7 @@
 import { pool } from "./db";
 import { normalizeCode } from "./crypto";
-import { logStockHistory, lowStockCheck, stockOrderClause } from "./notify";
+import { logStockHistory, lowStockCheck } from "./notify";
+import { claimVerifiedInventoryItem } from "./stockClaim";
 
 export type RedeemError = "invalid" | "already_redeemed" | "expired" | "disabled" | "out_of_stock";
 export type RedeemResult =
@@ -46,30 +47,30 @@ export async function redeemKey(userId: string, raw: string): Promise<RedeemResu
     if (mine.rowCount || k.redeemed_count >= k.max_redemptions) return fail("already_redeemed");
     if (!k.available) return fail("out_of_stock");
 
-    const orderBy = stockOrderClause(k.delivery_order);
-    const {
-      rows: [item],
-    } = await db.query(
-      `SELECT id FROM inventory
-        WHERE product_id = $1
-          AND status = 'available'
-          AND (expires_at IS NULL OR expires_at > now())
-        ORDER BY ${orderBy}
-        LIMIT 1
-          FOR UPDATE SKIP LOCKED`,
-      [k.product_id]
-    );
-    if (!item) return fail("out_of_stock");
+    const claim = await claimVerifiedInventoryItem(db, {
+      productId: k.product_id,
+      deliveryOrder: k.delivery_order,
+      contextLabel: `Key redeem (${code.slice(0, 4)}…)`,
+    });
+    if (!claim.ok) {
+      if (claim.skippedDead > 0) {
+        await lowStockCheck(db, k.product_id, k.name);
+        await db.query("COMMIT");
+        return { error: "out_of_stock" };
+      }
+      return fail("out_of_stock");
+    }
+    const itemId = claim.itemId;
 
     await db.query(
       `UPDATE inventory SET status = 'assigned', assigned_to = $2, assigned_at = now() WHERE id = $1`,
-      [item.id, userId]
+      [itemId, userId]
     );
     const {
       rows: [order],
     } = await db.query(
       `INSERT INTO orders (user_id, product_id, inventory_id, delivery_status) VALUES ($1, $2, $3, 'delivered') RETURNING id`,
-      [userId, k.product_id, item.id]
+      [userId, k.product_id, itemId]
     );
     await db.query(`INSERT INTO redemptions (key_id, user_id, order_id) VALUES ($1, $2, $3)`, [
       k.id,
@@ -79,10 +80,12 @@ export async function redeemKey(userId: string, raw: string): Promise<RedeemResu
     await db.query(`UPDATE redeem_keys SET redeemed_count = redeemed_count + 1 WHERE id = $1`, [k.id]);
     await logStockHistory(db, {
       productId: k.product_id,
-      inventoryId: item.id,
+      inventoryId: itemId,
       action: "assigned",
       delta: -1,
-      details: `Delivered for order ${order.id.slice(0, 8).toUpperCase()}`,
+      details: `Delivered for order ${order.id.slice(0, 8).toUpperCase()}${
+        claim.verifiedCookie ? " (cookie & NFToken verified)" : ""
+      }`,
     });
     await db.query(
       `INSERT INTO notifications (audience, user_id, title, body) VALUES ('customer', $1, 'Product delivered', $2)`,

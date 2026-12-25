@@ -1,5 +1,6 @@
 import { pool } from "./db";
-import { logStockHistory, lowStockCheck, stockOrderClause } from "./notify";
+import { logStockHistory, lowStockCheck } from "./notify";
+import { claimVerifiedInventoryItem } from "./stockClaim";
 
 export const DAILY_LIMIT = 10;
 export type ReplaceError = "not_found" | "limit" | "product_limit" | "cooldown" | "out_of_stock";
@@ -191,36 +192,40 @@ export async function replaceAccount(userId: string, orderId: string, reason: st
       return fail("cooldown");
     }
 
-    const orderBy = stockOrderClause(o.delivery_order);
-    const {
-      rows: [nextItem],
-    } = await db.query(
-      `SELECT id FROM inventory
-        WHERE product_id = $1 AND status = 'available' AND (expires_at IS NULL OR expires_at > now())
-        ORDER BY ${orderBy}
-        LIMIT 1
-          FOR UPDATE SKIP LOCKED`,
-      [o.product_id]
-    );
-    if (!nextItem) return fail("out_of_stock");
+    const claim = await claimVerifiedInventoryItem(db, {
+      productId: o.product_id,
+      deliveryOrder: o.delivery_order,
+      contextLabel: `Customer replacement (${orderId.slice(0, 8).toUpperCase()})`,
+    });
+    if (!claim.ok) {
+      if (claim.skippedDead > 0) {
+        await lowStockCheck(db, o.product_id, o.name);
+        await db.query("COMMIT");
+        return { error: "out_of_stock" } as const;
+      }
+      return fail("out_of_stock");
+    }
+    const nextItemId = claim.itemId;
 
     await db.query(`UPDATE inventory SET status = 'disabled' WHERE id = $1`, [o.inventory_id]);
     await db.query(
       `UPDATE inventory SET status = 'assigned', assigned_to = $2, assigned_at = now() WHERE id = $1`,
-      [nextItem.id, userId]
+      [nextItemId, userId]
     );
-    await db.query(`UPDATE orders SET inventory_id = $2 WHERE id = $1`, [orderId, nextItem.id]);
+    await db.query(`UPDATE orders SET inventory_id = $2 WHERE id = $1`, [orderId, nextItemId]);
     await db.query(
       `INSERT INTO account_replacements (order_id, user_id, old_inventory_id, new_inventory_id, reason)
        VALUES ($1, $2, $3, $4, $5)`,
-      [orderId, userId, o.inventory_id, nextItem.id, reason]
+      [orderId, userId, o.inventory_id, nextItemId, reason]
     );
     await logStockHistory(db, {
       productId: o.product_id,
-      inventoryId: nextItem.id,
+      inventoryId: nextItemId,
       action: "replaced_customer",
       delta: -1,
-      details: `Customer replacement for order ${orderId.slice(0, 8).toUpperCase()}`,
+      details: `Customer replacement for order ${orderId.slice(0, 8).toUpperCase()}${
+        claim.verifiedCookie ? " (cookie & NFToken verified)" : ""
+      }`,
     });
     await db.query(
       `INSERT INTO notifications (audience, user_id, title, body) VALUES ('customer', $1, 'Account replaced', $2)`,
@@ -241,6 +246,8 @@ export async function replaceAccount(userId: string, orderId: string, reason: st
       remaining: Math.max(0, DAILY_LIMIT - u.total - 1),
       dailyLimit: DAILY_LIMIT,
       resetsAt: nextReset.toISOString(),
+      verified: claim.verifiedCookie,
+      skippedDead: claim.skippedDead,
     } as const;
   } catch (e) {
     await db.query("ROLLBACK").catch(() => {});

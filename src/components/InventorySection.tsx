@@ -208,7 +208,11 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
     });
     setFeedback((prev) => ({
       ...prev,
-      [orderId]: { msg: `New account delivered (${d.remaining} change(s) left today).` },
+      [orderId]: {
+        msg: d.verified
+          ? `✓ Verified active cookie & fresh NFToken delivered (${d.remaining} change(s) left today).`
+          : `New account delivered (${d.remaining} change(s) left today).`,
+      },
     }));
     await load();
   }
@@ -918,7 +922,11 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
                       </button>
                     ) : (
                       <div className="space-y-2 rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 text-xs">
-                        <p className="font-medium text-amber-200">Replace this account from stock?</p>
+                        <p className="font-medium text-amber-200">
+                          {isTvMode
+                            ? "Switch & auto-check stock for a valid NFToken?"
+                            : "Replace this account from stock?"}
+                        </p>
                         <input
                           value={replaceReason[it.id] ?? ""}
                           onChange={(e) =>
@@ -934,7 +942,7 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
                             onClick={() => handleReplace(it.id)}
                             className="flex-1 rounded-lg bg-amber-400 px-2.5 py-1.5 font-semibold text-[#071B10] disabled:opacity-50"
                           >
-                            {replacingId === it.id ? "Replacing…" : "Confirm"}
+                            {replacingId === it.id ? (isTvMode ? "Checking…" : "Replacing…") : "Confirm"}
                           </button>
                           <button
                             type="button"

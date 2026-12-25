@@ -8,7 +8,7 @@ const MESSAGES: Record<ReplaceError, [string, number]> = {
   limit: ["You've used all 10 replacements today. Your limit resets at 12:00 AM local time.", 429],
   product_limit: ["You've reached today's replacement limit for this product. Your limit resets at 12:00 AM local time.", 429],
   cooldown: ["Please wait 1 minute before requesting another replacement for this product.", 429],
-  out_of_stock: ["No replacement accounts are available right now. Your current account is unchanged.", 503],
+  out_of_stock: ["No verified working accounts are available right now. Your current account is unchanged.", 503],
 };
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -33,5 +33,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error }, { status });
   }
 
-  return NextResponse.json({ ok: true, remaining: r.remaining, dailyLimit: r.dailyLimit, resetsAt: r.resetsAt });
+  return NextResponse.json({
+    ok: true,
+    remaining: r.remaining,
+    dailyLimit: r.dailyLimit,
+    resetsAt: r.resetsAt,
+    verified: r.verified,
+    skippedDead: r.skippedDead,
+  });
 }

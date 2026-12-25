@@ -837,4 +837,62 @@ describe("nftoken generator helpers", async () => {
     expect(detectPlanFromTag("basic_acc_01.txt")).toBe("basic");
     expect(detectPlanFromTag("random_cookie.txt")).toBeNull();
   });
+
+  it("skips dead cookies during claimVerifiedInventoryItem and delivers only a verified fresh NFToken", async () => {
+    const { claimVerifiedInventoryItem } = await import("@/lib/stockClaim");
+    const { encrypt, decrypt, serializePayload, parsePayload } = await import("@/lib/crypto");
+
+    const rows = [
+      { id: "11111111-1111-4111-8111-111111111111", status: "available", payload_enc: encrypt(serializePayload({ nfCookie: "NetflixId=dead1" })) },
+      { id: "22222222-2222-4222-8222-222222222222", status: "available", payload_enc: encrypt(serializePayload({ nfCookie: "NetflixId=dead2" })) },
+      { id: "33333333-3333-4333-8333-333333333333", status: "available", payload_enc: encrypt(serializePayload({ nfCookie: "NetflixId=live3", nfTokenUrl: "https://netflix.com/?nftoken=OLD" })) },
+    ];
+
+    const fakeDb = {
+      async query(sql: string, params: any[]) {
+        if (sql.includes("FROM inventory")) {
+          const excluded = new Set(params[1] ?? []);
+          const next = rows.find((r) => r.status === "available" && !excluded.has(r.id));
+          return { rows: next ? [next] : [] };
+        }
+        if (sql.startsWith("UPDATE inventory SET status = 'expired'")) {
+          const row = rows.find((r) => r.id === params[0]);
+          if (row) row.status = "expired";
+          return { rowCount: 1, rows: [] };
+        }
+        if (sql.startsWith("UPDATE inventory SET payload_enc")) {
+          const row = rows.find((r) => r.id === params[0]);
+          if (row) row.payload_enc = params[1];
+          return { rowCount: 1, rows: [] };
+        }
+        return { rowCount: 1, rows: [] };
+      },
+    } as any;
+
+    const claim = await claimVerifiedInventoryItem(fakeDb, {
+      productId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      contextLabel: "test replace",
+      verifyFn: async (cookieText: string) => {
+        if (cookieText.includes("dead")) throw new Error("Expired cookie");
+        return {
+          token: "FRESH_TOKEN_XYZ",
+          loginUrl: "https://netflix.com/?nftoken=FRESH_TOKEN_XYZ",
+          expiresUnix: 1800000000,
+          expiresIso: "2027-01-01T00:00:00.000Z",
+          detectedKeys: ["NetflixId"],
+        };
+      },
+    });
+
+    expect(claim).toEqual({
+      ok: true,
+      itemId: "33333333-3333-4333-8333-333333333333",
+      verifiedCookie: true,
+      skippedDead: 2,
+    });
+    expect(rows[0].status).toBe("expired");
+    expect(rows[1].status).toBe("expired");
+    const updatedPayload = parsePayload(decrypt(rows[2].payload_enc));
+    expect(updatedPayload.nfTokenUrl).toBe("https://netflix.com/?nftoken=FRESH_TOKEN_XYZ");
+  });
 });
