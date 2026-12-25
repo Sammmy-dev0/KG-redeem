@@ -823,4 +823,18 @@ describe("nftoken generator helpers", async () => {
     const singleJsonArr = JSON.stringify([{ name: "NetflixId", value: "abc" }, { name: "nfvdid", value: "123" }]);
     expect(parseBulkCookieInput(singleJsonArr)).toHaveLength(1);
   });
+
+  it("detects Netflix plan tiers from /YourAccount metadata and filename tags without false positives", async () => {
+    const { detectPlanFromHtml, detectPlanFromTag } = await import("@/lib/nftoken");
+
+    expect(detectPlanFromHtml('{"localizedPlanName":"Premium","maxStreams":4}')).toBe("premium");
+    expect(detectPlanFromHtml('{"planName":"Standard with ads","maxStreams":2}')).toBe("standard");
+    expect(detectPlanFromHtml('{"currentPlanName":"Basic","maxStreams":1}')).toBe("basic");
+    expect(detectPlanFromHtml("<div>Upgrade to Premium footer text only</div>")).toBeNull();
+
+    expect(detectPlanFromTag("[Premium] [DK] user@mail.txt")).toBe("premium");
+    expect(detectPlanFromTag("[Standard] acc.json")).toBe("standard");
+    expect(detectPlanFromTag("basic_acc_01.txt")).toBe("basic");
+    expect(detectPlanFromTag("random_cookie.txt")).toBeNull();
+  });
 });

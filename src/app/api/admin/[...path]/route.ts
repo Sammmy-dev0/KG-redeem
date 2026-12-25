@@ -2795,9 +2795,18 @@ async function route(method: string, path: string, req: Request, body: Record<st
     }
 
     case "POST nftoken/generate": {
-      const d = z.object({ cookieText: z.string().min(1).max(100_000) }).parse(body);
+      const d = z
+        .object({
+          cookieText: z.string().min(1).max(100_000),
+          detectPlan: z.boolean().optional(),
+          label: z.string().max(200).optional(),
+        })
+        .parse(body);
       try {
-        const res = await generateNfTokenFromRaw(d.cookieText);
+        const res = await generateNfTokenFromRaw(d.cookieText, {
+          detectPlan: Boolean(d.detectPlan),
+          label: d.label,
+        });
         return J({ ok: true, ...res });
       } catch (err) {
         return J({ error: (err as Error).message || "Failed to generate NFToken." }, 400);
@@ -2807,6 +2816,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
     case "POST nftoken/generate-batch": {
       const d = z
         .object({
+          detectPlan: z.boolean().default(true),
           items: z
             .array(
               z.object({
@@ -2830,7 +2840,10 @@ async function route(method: string, path: string, req: Request, body: Record<st
             const idx = cursor++;
             const item = d.items[idx];
             try {
-              const res = await generateNfTokenFromRaw(item.cookieText);
+              const res = await generateNfTokenFromRaw(item.cookieText, {
+                detectPlan: d.detectPlan,
+                label: item.label,
+              });
               results[idx] = { id: item.id, label: item.label, ok: true, ...res };
             } catch (err) {
               results[idx] = {
@@ -2853,6 +2866,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
           productId: uuid,
           skipDuplicates: z.boolean().default(true),
           keepCookies: z.boolean().default(true),
+          tierLabel: z.string().max(40).optional(),
           entries: z
             .array(
               z.object({
@@ -2919,7 +2933,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
             adminId: admin.id,
             action: "bulk_added",
             delta: added,
-            details: `Bulk NFToken import: ${added} added (${inBatchDuplicates + existingDuplicates} duplicate(s) skipped)`,
+            details: `Bulk NFToken import${d.tierLabel ? ` (${d.tierLabel})` : ""}: ${added} added (${inBatchDuplicates + existingDuplicates} duplicate(s) skipped)`,
           });
         }
         await db.query("COMMIT");

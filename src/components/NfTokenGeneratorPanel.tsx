@@ -18,9 +18,14 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { parseBulkCookieInput } from "@/lib/nftoken";
+import {
+  parseBulkCookieInput,
+  type NetflixPlanTier,
+  type PlanDetectionSource,
+} from "@/lib/nftoken";
 
 type AdminApiFn = (path: string, body?: unknown) => Promise<any>;
+type TierFilter = "all_valid" | NetflixPlanTier | "dead";
 
 type GeneratedItem = {
   id: string;
@@ -30,6 +35,8 @@ type GeneratedItem = {
   expiresUnix: number | null;
   expiresIso: string | null;
   detectedKeys: string[];
+  planTier?: NetflixPlanTier;
+  planSource?: PlanDetectionSource;
   rawCookie: string;
   createdAt: string;
 };
@@ -42,7 +49,16 @@ type BulkQueueRow = {
   loginUrl?: string;
   token?: string;
   expiresIso?: string | null;
+  planTier?: NetflixPlanTier;
+  planSource?: PlanDetectionSource;
   error?: string;
+};
+
+const TIER_BADGES: Record<NetflixPlanTier, { label: string; cls: string }> = {
+  premium: { label: "PREMIUM", cls: "border-amber-200 bg-amber-100 text-amber-800" },
+  standard: { label: "STANDARD", cls: "border-blue-200 bg-blue-100 text-blue-800" },
+  basic: { label: "BASIC", cls: "border-purple-400/35 bg-purple-500/15 text-purple-400" },
+  unknown: { label: "UNKNOWN", cls: "border-zinc-200 bg-zinc-100 text-zinc-700" },
 };
 
 type QrTarget = {
@@ -83,7 +99,9 @@ export default function NfTokenGeneratorPanel({
   const [saveProductId, setSaveProductId] = useState("");
   const [keepCookies, setKeepCookies] = useState(true);
   const [skipDuplicates, setSkipDuplicates] = useState(true);
+  const [detectPlan, setDetectPlan] = useState(true);
   const [autoPushValid, setAutoPushValid] = useState(false);
+  const [autoPushTier, setAutoPushTier] = useState<"all_valid" | NetflixPlanTier>("premium");
 
   // Single mode state
   const [cookieText, setCookieText] = useState("");
@@ -105,6 +123,7 @@ export default function NfTokenGeneratorPanel({
   const [bulkErr, setBulkErr] = useState("");
   const [bulkStockBusy, setBulkStockBusy] = useState(false);
   const [bulkStockMsg, setBulkStockMsg] = useState("");
+  const [tierFilter, setTierFilter] = useState<TierFilter>("all_valid");
 
   // UI helpers
   const [copiedKey, setCopiedKey] = useState("");
@@ -234,7 +253,39 @@ export default function NfTokenGeneratorPanel({
   const validBulkRows = useMemo(() => bulkResults.filter((r) => r.ok && r.loginUrl), [bulkResults]);
   const deadBulkCount = useMemo(() => bulkResults.filter((r) => !r.ok).length, [bulkResults]);
 
-  async function pushValidRowsToStock(rowsToPush: BulkQueueRow[]) {
+  const tierCounts = useMemo(() => {
+    const counts: Record<TierFilter, number> = {
+      all_valid: 0,
+      premium: 0,
+      standard: 0,
+      basic: 0,
+      unknown: 0,
+      dead: 0,
+    };
+    for (const r of bulkResults) {
+      if (!r.ok) {
+        counts.dead++;
+      } else {
+        counts.all_valid++;
+        const t = r.planTier ?? "unknown";
+        counts[t]++;
+      }
+    }
+    return counts;
+  }, [bulkResults]);
+
+  const visibleBulkRows = useMemo(() => {
+    if (tierFilter === "dead") return bulkResults.filter((r) => !r.ok);
+    if (tierFilter === "all_valid") return bulkResults.filter((r) => r.ok);
+    return bulkResults.filter((r) => r.ok && (r.planTier ?? "unknown") === tierFilter);
+  }, [bulkResults, tierFilter]);
+
+  const visibleValidRows = useMemo(
+    () => visibleBulkRows.filter((r) => r.ok && r.loginUrl),
+    [visibleBulkRows]
+  );
+
+  async function pushValidRowsToStock(rowsToPush: BulkQueueRow[], filterTag?: string) {
     const valid = rowsToPush.filter((r) => r.ok && r.loginUrl);
     if (!valid.length || !saveProductId) return;
     setBulkStockBusy(true);
@@ -245,6 +296,7 @@ export default function NfTokenGeneratorPanel({
         productId: saveProductId,
         skipDuplicates,
         keepCookies,
+        tierLabel: filterTag,
         entries: valid.map((v) => ({
           nfTokenUrl: v.loginUrl!,
           ...(keepCookies ? { nfCookie: v.rawCookie } : {}),
@@ -252,7 +304,7 @@ export default function NfTokenGeneratorPanel({
       });
       const prodName = products.find((p) => p.id === saveProductId)?.name || "product";
       setBulkStockMsg(
-        `Added ${res.added} valid item(s) to "${prodName}" stock!${
+        `Added ${res.added}${filterTag ? ` ${filterTag}` : ""} item(s) to "${prodName}" stock!${
           res.skippedDuplicates ? ` (${res.skippedDuplicates} duplicate(s) skipped)` : ""
         }`
       );
@@ -291,7 +343,7 @@ export default function NfTokenGeneratorPanel({
     try {
       for (let i = 0; i < queue.length; i += CHUNK_SIZE) {
         const chunk = queue.slice(i, i + CHUNK_SIZE);
-        const res = await api("nftoken/generate-batch", { items: chunk });
+        const res = await api("nftoken/generate-batch", { detectPlan, items: chunk });
         const rows: BulkQueueRow[] = (res?.results ?? []).map((r: any, idx: number) => {
           const orig = chunk[idx];
           return {
@@ -302,6 +354,8 @@ export default function NfTokenGeneratorPanel({
             loginUrl: r.loginUrl,
             token: r.token,
             expiresIso: r.expiresIso ?? null,
+            planTier: r.planTier,
+            planSource: r.planSource,
             error: r.error,
           };
         });
@@ -310,8 +364,14 @@ export default function NfTokenGeneratorPanel({
         setBulkChecked(accumulated.length);
       }
 
-      if (autoPushValid && saveProductId && accumulated.some((r) => r.ok && r.loginUrl)) {
-        await pushValidRowsToStock(accumulated);
+      if (autoPushValid && saveProductId) {
+        const targetRows =
+          detectPlan && autoPushTier !== "all_valid"
+            ? accumulated.filter((r) => r.ok && r.loginUrl && (r.planTier ?? "unknown") === autoPushTier)
+            : accumulated.filter((r) => r.ok && r.loginUrl);
+        if (targetRows.length > 0) {
+          await pushValidRowsToStock(targetRows, detectPlan ? autoPushTier : "all");
+        }
       }
     } catch (e: unknown) {
       setBulkErr((e as Error)?.message || "Batch check failed partway through.");
@@ -320,14 +380,16 @@ export default function NfTokenGeneratorPanel({
     }
   }
 
-  function exportValidTxt() {
-    if (!validBulkRows.length) return;
-    const text = validBulkRows.map((r) => `${r.loginUrl}  # ${r.label}`).join("\n");
+  function exportFilteredTxt() {
+    if (!visibleValidRows.length) return;
+    const text = visibleValidRows
+      .map((r) => `${r.loginUrl}  # ${r.planTier ? `[${r.planTier.toUpperCase()}] ` : ""}${r.label}`)
+      .join("\n");
     const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `nftoken-links-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.download = `nftoken-${tierFilter}-${new Date().toISOString().slice(0, 10)}.txt`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -453,6 +515,16 @@ export default function NfTokenGeneratorPanel({
                   </select>
                 </label>
 
+                <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-semibold text-[#151717]">
+                  <input
+                    type="checkbox"
+                    checked={detectPlan}
+                    onChange={(e) => setDetectPlan(e.target.checked)}
+                    className="accent-[#2d79f3]"
+                  />
+                  Detect Plan Tier (Premium / Standard / Basic)
+                </label>
+
                 <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[#6b7280]">
                   <input
                     type="checkbox"
@@ -473,15 +545,29 @@ export default function NfTokenGeneratorPanel({
                   Skip duplicates already in stock
                 </label>
 
-                <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-semibold text-[#151717]">
-                  <input
-                    type="checkbox"
-                    checked={autoPushValid}
-                    onChange={(e) => setAutoPushValid(e.target.checked)}
-                    className="accent-[#2d79f3]"
-                  />
-                  Auto-add all Valid accounts to stock as checking finishes
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-semibold text-[#151717]">
+                    <input
+                      type="checkbox"
+                      checked={autoPushValid}
+                      onChange={(e) => setAutoPushValid(e.target.checked)}
+                      className="accent-[#2d79f3]"
+                    />
+                    Auto-add after check:
+                  </label>
+                  <select
+                    value={autoPushTier}
+                    disabled={!autoPushValid || !detectPlan}
+                    onChange={(e) => setAutoPushTier(e.target.value as "all_valid" | NetflixPlanTier)}
+                    className={`${inp} py-1 text-[11px] disabled:opacity-50`}
+                    aria-label="Auto-add tier"
+                  >
+                    <option value="premium">Premium Only</option>
+                    <option value="standard">Standard Only</option>
+                    <option value="basic">Basic Only</option>
+                    <option value="all_valid">All Valid</option>
+                  </select>
+                </div>
               </div>
             )}
 
@@ -538,19 +624,19 @@ export default function NfTokenGeneratorPanel({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                {validBulkRows.length > 0 && (
+                {visibleValidRows.length > 0 && (
                   <>
                     <button
                       type="button"
-                      onClick={() => copyValue("bulk-all", validBulkRows.map((r) => r.loginUrl!).join("\n"))}
+                      onClick={() => copyValue("bulk-all", visibleValidRows.map((r) => r.loginUrl!).join("\n"))}
                       className={`${ghost} inline-flex items-center gap-1 text-xs`}
                     >
                       {copiedKey === "bulk-all" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                      {copiedKey === "bulk-all" ? "Copied All" : "Copy Valid"}
+                      {copiedKey === "bulk-all" ? "Copied" : `Copy (${visibleValidRows.length})`}
                     </button>
                     <button
                       type="button"
-                      onClick={exportValidTxt}
+                      onClick={exportFilteredTxt}
                       className={`${ghost} inline-flex items-center gap-1 text-xs`}
                     >
                       <Download className="h-3.5 w-3.5" /> Export .txt
@@ -559,17 +645,57 @@ export default function NfTokenGeneratorPanel({
                       <button
                         type="button"
                         disabled={bulkBusy || bulkStockBusy || !saveProductId}
-                        onClick={() => pushValidRowsToStock(bulkResults)}
+                        onClick={() =>
+                          pushValidRowsToStock(
+                            visibleValidRows,
+                            tierFilter === "all_valid" ? "all" : tierFilter
+                          )
+                        }
                         className={`${btn} inline-flex items-center gap-1.5 text-xs`}
                       >
                         <PackagePlus className="h-3.5 w-3.5" />
-                        {bulkStockBusy ? "Adding…" : `Add All Valid (${validBulkRows.length}) to Stock`}
+                        {bulkStockBusy
+                          ? "Adding…"
+                          : tierFilter === "all_valid"
+                            ? `Add All Valid (${visibleValidRows.length}) to Stock`
+                            : `Add ${tierFilter.charAt(0).toUpperCase() + tierFilter.slice(1)} Only (${visibleValidRows.length}) to Stock`}
                       </button>
                     )}
                   </>
                 )}
               </div>
             </div>
+
+            {bulkResults.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 rounded-[12px] border border-[#ecedec] bg-[#f8f9fa] p-2">
+                {(
+                  [
+                    { id: "all_valid", label: "All Valid" },
+                    { id: "premium", label: "Premium" },
+                    { id: "standard", label: "Standard" },
+                    { id: "basic", label: "Basic" },
+                    { id: "unknown", label: "Unknown" },
+                    { id: "dead", label: "Dead" },
+                  ] as { id: TierFilter; label: string }[]
+                ).map((t) => {
+                  const active = tierFilter === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setTierFilter(t.id)}
+                      className={`rounded-full border px-3 py-1 text-[11.5px] font-semibold transition ${
+                        active
+                          ? "border-[#151717] bg-[#151717] text-white"
+                          : "border-[#ecedec] bg-white text-[#6b7280] hover:border-[#2d79f3]"
+                      }`}
+                    >
+                      {t.label} ({tierCounts[t.id]})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {bulkTotal > 0 && (
               <div className="h-2 w-full overflow-hidden rounded-full bg-[#f4f5f7]">
@@ -591,61 +717,76 @@ export default function NfTokenGeneratorPanel({
                 Upload cookie files or paste multiple cookies on the left, then click{" "}
                 <strong className="mx-1">Check &amp; Generate All</strong> to verify and stock them in seconds.
               </div>
+            ) : visibleBulkRows.length === 0 ? (
+              <div className="flex flex-1 items-center justify-center rounded-[14px] border border-dashed border-[#ecedec] bg-[#f8f9fa] p-8 text-center text-xs text-[#6b7280]">
+                No items in the <strong className="mx-1">{tierFilter}</strong> filter. Switch tabs above to view other results.
+              </div>
             ) : (
               <div className="max-h-[460px] space-y-2 overflow-y-auto pr-1">
-                {bulkResults.map((row) => (
-                  <div
-                    key={row.id}
-                    className="flex flex-wrap items-center justify-between gap-2.5 rounded-[12px] border border-[#ecedec] bg-[#f8f9fa] p-2.5 text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${
-                            row.ok
-                              ? "border-emerald-200 bg-emerald-100 text-emerald-800"
-                              : "border-red-200 bg-red-100 text-red-800"
-                          }`}
-                        >
-                          {row.ok ? "Valid ✓" : "Dead ✗"}
-                        </span>
-                        <span className="truncate font-semibold text-[#151717]">{row.label}</span>
+                {visibleBulkRows.map((row) => {
+                  const tierBadge = row.ok && row.planTier ? TIER_BADGES[row.planTier] : null;
+                  return (
+                    <div
+                      key={row.id}
+                      className="flex flex-wrap items-center justify-between gap-2.5 rounded-[12px] border border-[#ecedec] bg-[#f8f9fa] p-2.5 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${
+                              row.ok
+                                ? "border-emerald-200 bg-emerald-100 text-emerald-800"
+                                : "border-red-200 bg-red-100 text-red-800"
+                            }`}
+                          >
+                            {row.ok ? "Valid ✓" : "Dead ✗"}
+                          </span>
+                          {tierBadge && (
+                            <span className={`rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${tierBadge.cls}`}>
+                              {tierBadge.label}
+                            </span>
+                          )}
+                          <span className="truncate font-semibold text-[#151717]">{row.label}</span>
+                          {row.ok && row.planSource && (
+                            <span className="text-[10.5px] text-[#6b7280]">· {row.planSource}</span>
+                          )}
+                        </div>
+                        <p className={`mt-1 truncate font-mono text-[11px] ${row.ok ? "text-[#6b7280]" : "text-red-600"}`}>
+                          {row.ok ? row.loginUrl : row.error}
+                        </p>
                       </div>
-                      <p className={`mt-1 truncate font-mono text-[11px] ${row.ok ? "text-[#6b7280]" : "text-red-600"}`}>
-                        {row.ok ? row.loginUrl : row.error}
-                      </p>
-                    </div>
 
-                    {row.ok && row.loginUrl && (
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => copyValue(row.id, row.loginUrl!)}
-                          className={`${ghost} inline-flex items-center gap-1 px-2.5 py-1 text-[11px]`}
-                        >
-                          {copiedKey === row.id ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                          {copiedKey === row.id ? "Copied" : "Copy"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openQrModal(row.label, row.loginUrl!)}
-                          className={`${ghost} inline-flex items-center gap-1 px-2.5 py-1 text-[11px]`}
-                          title="Show QR Code"
-                        >
-                          <QrCode className="h-3 w-3" /> QR
-                        </button>
-                        <a
-                          href={row.loginUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={`${ghost} inline-flex items-center gap-1 px-2.5 py-1 text-[11px]`}
-                        >
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                      {row.ok && row.loginUrl && (
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => copyValue(row.id, row.loginUrl!)}
+                            className={`${ghost} inline-flex items-center gap-1 px-2.5 py-1 text-[11px]`}
+                          >
+                            {copiedKey === row.id ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                            {copiedKey === row.id ? "Copied" : "Copy"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openQrModal(row.label, row.loginUrl!)}
+                            className={`${ghost} inline-flex items-center gap-1 px-2.5 py-1 text-[11px]`}
+                            title="Show QR Code"
+                          >
+                            <QrCode className="h-3 w-3" /> QR
+                          </button>
+                          <a
+                            href={row.loginUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`${ghost} inline-flex items-center gap-1 px-2.5 py-1 text-[11px]`}
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

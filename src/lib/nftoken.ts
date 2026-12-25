@@ -158,13 +158,113 @@ export function formatDeviceNfTokenUrl(rawUrl: string, target: "pc" | "mobile"):
   return `https://www.netflix.com${path}?nftoken=${match[1]}`;
 }
 
+export type NetflixPlanTier = "premium" | "standard" | "basic" | "unknown";
+export type PlanDetectionSource = "Account Page" | "Filename Tag" | "No plan info";
+
 export type NfTokenResult = {
   token: string;
   loginUrl: string;
   expiresUnix: number | null;
   expiresIso: string | null;
   detectedKeys: string[];
+  planTier?: NetflixPlanTier;
+  planSource?: PlanDetectionSource;
 };
+
+/** Detects Netflix plan tier from filename or source label tags like [Premium], [4K], [Standard], [Basic]. */
+export function detectPlanFromTag(label?: string | null): NetflixPlanTier | null {
+  const s = (label ?? "").trim();
+  if (!s) return null;
+  if (/(?:^|[\s[\]()._-])(premium|uhd|4k)(?:$|[\s[\]()._-])/i.test(s)) return "premium";
+  if (/(?:^|[\s[\]()._-])(standard|fhd|1080p)(?:$|[\s[\]()._-])/i.test(s)) return "standard";
+  if (/(?:^|[\s[\]()._-])(basic|mobile|720p)(?:$|[\s[\]()._-])/i.test(s)) return "basic";
+  return null;
+}
+
+function classifyPlanString(raw: string): NetflixPlanTier | null {
+  const s = raw.trim().toLowerCase();
+  if (!s) return null;
+  if (s.includes("premium") || s.includes("ultra") || s.includes("4k") || s.includes("uhd")) return "premium";
+  if (s.includes("standard") || s.includes("fhd") || s.includes("1080")) return "standard";
+  if (s.includes("basic") || s.includes("mobile") || s.includes("720")) return "basic";
+  return null;
+}
+
+/**
+ * Extracts subscription plan tier from dedicated Netflix account metadata fields in /YourAccount HTML
+ * without matching generic marketing copy elsewhere on the page.
+ */
+export function detectPlanFromHtml(html: string): NetflixPlanTier | null {
+  if (!html) return null;
+
+  const jsonPatterns = [
+    /"(?:localizedPlanName|planName|currentPlanName|planDescription)"\s*:\s*"([^"]{2,80})"/gi,
+    /"videoQuality"\s*:\s*"([^"]{2,40})"/gi,
+    /data-uia=["']plan-(?:label|name|title)["'][^>]*>\s*([^<]{2,80})\s*</gi,
+  ];
+
+  for (const re of jsonPatterns) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(html)) !== null) {
+      const hit = classifyPlanString(m[1]);
+      if (hit) return hit;
+    }
+  }
+
+  const streamsMatch = html.match(/"maxStreams"\s*:\s*(\d+)/i);
+  if (streamsMatch) {
+    const streams = Number(streamsMatch[1]);
+    if (streams >= 4) return "premium";
+    if (streams === 2) return "standard";
+    if (streams === 1) return "basic";
+  }
+
+  return null;
+}
+
+export async function detectNetflixPlanTier(
+  cookieDict: Record<string, string>,
+  label?: string
+): Promise<{ planTier: NetflixPlanTier; planSource: PlanDetectionSource }> {
+  const netflixId = cookieDict[REQUIRED_COOKIE];
+  if (netflixId) {
+    try {
+      const cookieParts = [`NetflixId=${netflixId}`];
+      if (cookieDict.SecureNetflixId) {
+        cookieParts.push(`SecureNetflixId=${cookieDict.SecureNetflixId}`);
+      }
+      const res = await fetch("https://www.netflix.com/YourAccount", {
+        method: "GET",
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          "Accept-Language": "en-US,en;q=0.9",
+          Cookie: cookieParts.join("; "),
+        },
+        redirect: "manual",
+        signal: AbortSignal.timeout(8_000),
+        cache: "no-store",
+      });
+
+      if (res.ok) {
+        const html = await res.text().catch(() => "");
+        const detected = detectPlanFromHtml(html);
+        if (detected) {
+          return { planTier: detected, planSource: "Account Page" };
+        }
+      }
+    } catch {
+      // Fall back to filename tag cleanly on timeout or block
+    }
+  }
+
+  const tagTier = detectPlanFromTag(label);
+  if (tagTier) {
+    return { planTier: tagTier, planSource: "Filename Tag" };
+  }
+
+  return { planTier: "unknown", planSource: "No plan info" };
+}
 
 export async function fetchNfToken(cookieDict: Record<string, string>): Promise<NfTokenResult> {
   const netflixId = cookieDict[REQUIRED_COOKIE];
@@ -220,12 +320,20 @@ export async function fetchNfToken(cookieDict: Record<string, string>): Promise<
   };
 }
 
-export async function generateNfTokenFromRaw(rawText: string): Promise<NfTokenResult> {
+export async function generateNfTokenFromRaw(
+  rawText: string,
+  options?: { detectPlan?: boolean; label?: string }
+): Promise<NfTokenResult> {
   const cookieDict = extractCookieDict(rawText);
   if (Object.keys(cookieDict).length === 0) {
     throw new Error("No valid Netflix cookies found. Paste NetflixId=..., Netscape cookies.txt, or JSON cookies.");
   }
-  return fetchNfToken(cookieDict);
+  const tokenRes = await fetchNfToken(cookieDict);
+  if (options?.detectPlan) {
+    const planInfo = await detectNetflixPlanTier(cookieDict, options.label);
+    return { ...tokenRes, ...planInfo };
+  }
+  return tokenRes;
 }
 
 export type BulkCookieEntry = {
