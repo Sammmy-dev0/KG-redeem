@@ -22,8 +22,8 @@ export function HalftoneHeroStage({ siteName }: { siteName: string }) {
     let height = 380;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    // Precompute 3D fibonacci sphere points
-    const POINT_COUNT = 540;
+    // Precompute 3D fibonacci sphere points (260 crisp halftone dots for fast 60fps rendering)
+    const POINT_COUNT = 260;
     const spherePoints: Array<{ x: number; y: number; z: number }> = [];
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
     for (let i = 0; i < POINT_COUNT; i++) {
@@ -37,9 +37,30 @@ export function HalftoneHeroStage({ siteName }: { siteName: string }) {
       });
     }
 
-    // Offscreen sample of store name so text is rendered as halftone dots
+    // Offscreen layers for static background dots & resting title dots
     const titleDots: Array<{ x: number; y: number; weight: number }> = [];
-    const buildTextDots = () => {
+    let bgCanvas: HTMLCanvasElement | null = null;
+    let titleCanvas: HTMLCanvasElement | null = null;
+
+    const buildStaticLayers = () => {
+      bgCanvas = document.createElement("canvas");
+      bgCanvas.width = width * dpr;
+      bgCanvas.height = height * dpr;
+      const bctx = bgCanvas.getContext("2d");
+      if (bctx) {
+        bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        bctx.fillStyle = "rgba(255, 255, 255, 0.055)";
+        const bgGap = 20;
+        bctx.beginPath();
+        for (let gy = 10; gy < height; gy += bgGap) {
+          for (let gx = 10; gx < width; gx += bgGap) {
+            bctx.moveTo(gx + 0.9, gy);
+            bctx.arc(gx, gy, 0.9, 0, Math.PI * 2);
+          }
+        }
+        bctx.fill();
+      }
+
       titleDots.length = 0;
       const label = (siteName || "KG KEYS").toUpperCase();
       const off = document.createElement("canvas");
@@ -56,14 +77,30 @@ export function HalftoneHeroStage({ siteName }: { siteName: string }) {
       octx.fillText(label, off.width / 2, off.height / 2);
 
       const data = octx.getImageData(0, 0, off.width, off.height).data;
-      const step = 5;
+      const step = 6;
       for (let py = 2; py < off.height; py += step) {
         for (let px = 2; px < off.width; px += step) {
           const alpha = data[(py * off.width + px) * 4 + 3];
-          if (alpha > 80) {
+          if (alpha > 85) {
             titleDots.push({ x: px, y: py + 12, weight: alpha / 255 });
           }
         }
+      }
+
+      titleCanvas = document.createElement("canvas");
+      titleCanvas.width = width * dpr;
+      titleCanvas.height = 120 * dpr;
+      const tctx = titleCanvas.getContext("2d");
+      if (tctx) {
+        tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        tctx.fillStyle = "rgba(244, 244, 245, 0.88)";
+        tctx.beginPath();
+        for (const dot of titleDots) {
+          const radius = 1.65 * dot.weight;
+          tctx.moveTo(dot.x + radius, dot.y);
+          tctx.arc(dot.x, dot.y, radius, 0, Math.PI * 2);
+        }
+        tctx.fill();
       }
     };
 
@@ -71,11 +108,11 @@ export function HalftoneHeroStage({ siteName }: { siteName: string }) {
       const rect = canvas.getBoundingClientRect();
       width = Math.max(280, Math.round(rect.width || 480));
       height = Math.max(300, Math.round(rect.height || 360));
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       canvas.width = width * dpr;
       canvas.height = height * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      buildTextDots();
+      buildStaticLayers();
     };
 
     resize();
@@ -83,46 +120,68 @@ export function HalftoneHeroStage({ siteName }: { siteName: string }) {
 
     let rotY = 0;
     let rotX = 0.22;
+    let lastDraw = 0;
+    let visible = true;
+
+    const io =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            (entries) => {
+              visible = Boolean(entries[0]?.isIntersecting);
+            },
+            { threshold: 0.05 }
+          )
+        : null;
+    if (io) io.observe(canvas);
 
     const render = (now: number) => {
-      const p = pointerRef.current;
-      p.x += (p.targetX - p.x) * 0.08;
-      p.y += (p.targetY - p.y) * 0.08;
+      rafId = requestAnimationFrame(render);
+      if (!visible || document.hidden) return;
 
-      const t = now * 0.00055;
+      const p = pointerRef.current;
+      const minInterval = p.active ? 16 : 33;
+      if (now - lastDraw < minInterval) return;
+      lastDraw = now;
+
+      p.x += (p.targetX - p.x) * 0.1;
+      p.y += (p.targetY - p.y) * 0.1;
+
+      const t = now * 0.0005;
       rotY = t + (p.x - 0.5) * 1.9;
       rotX = 0.22 + (p.y - 0.5) * 1.3;
 
       ctx.clearRect(0, 0, width, height);
 
-      // Subtle print registration grid dots behind everything
-      ctx.fillStyle = "rgba(255, 255, 255, 0.055)";
-      const bgGap = 18;
-      for (let gy = 10; gy < height; gy += bgGap) {
-        for (let gx = 10; gx < width; gx += bgGap) {
-          const dx = gx - p.x * width;
-          const dy = gy - p.y * height;
-          const dist = Math.hypot(dx, dy);
-          const boost = dist < 110 ? (1 - dist / 110) * 1.15 : 0;
-          ctx.beginPath();
-          ctx.arc(gx, gy, 0.85 + boost, 0, Math.PI * 2);
-          ctx.fill();
-        }
+      if (bgCanvas) {
+        ctx.drawImage(bgCanvas, 0, 0, width, height);
       }
 
-      // Halftone store name dots with cursor wave displacement
-      for (const dot of titleDots) {
-        const dx = dot.x - p.x * width;
-        const dy = dot.y - p.y * height;
-        const dist = Math.hypot(dx, dy);
-        const ripple = dist < 95 ? ((95 - dist) / 95) * 1.4 : 0;
-        const pushX = dist > 0 && dist < 95 ? (dx / dist) * ripple * 4 : 0;
-        const pushY = dist > 0 && dist < 95 ? (dy / dist) * ripple * 4 : 0;
-        const radius = 1.45 * dot.weight + ripple * 0.85;
-        ctx.fillStyle = ripple > 0.25 ? "rgba(251, 191, 36, 0.96)" : "rgba(244, 244, 245, 0.88)";
-        ctx.beginPath();
-        ctx.arc(dot.x + pushX, dot.y + pushY, radius, 0, Math.PI * 2);
-        ctx.fill();
+      // Halftone store name: cached layer unless cursor is actively near header text
+      if (!p.active && titleCanvas) {
+        ctx.drawImage(titleCanvas, 0, 0, width, 120);
+      } else {
+        const pxCursor = p.x * width;
+        const pyCursor = p.y * height;
+        for (const dot of titleDots) {
+          const dx = dot.x - pxCursor;
+          const dy = dot.y - pyCursor;
+          const distSq = dx * dx + dy * dy;
+          if (distSq < 9025) {
+            const dist = Math.sqrt(distSq);
+            const ripple = ((95 - dist) / 95) * 1.4;
+            const pushX = dist > 0 ? (dx / dist) * ripple * 4 : 0;
+            const pushY = dist > 0 ? (dy / dist) * ripple * 4 : 0;
+            ctx.fillStyle = "rgba(251, 191, 36, 0.96)";
+            ctx.beginPath();
+            ctx.arc(dot.x + pushX, dot.y + pushY, 1.65 * dot.weight + ripple * 0.85, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.fillStyle = "rgba(244, 244, 245, 0.88)";
+            ctx.beginPath();
+            ctx.arc(dot.x, dot.y, 1.65 * dot.weight, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
       }
 
       // 3D Halftone sphere centered below title
@@ -134,7 +193,6 @@ export function HalftoneHeroStage({ siteName }: { siteName: string }) {
       const cosX = Math.cos(rotX);
       const sinX = Math.sin(rotX);
 
-      // Light source follows pointer gently
       const lx = (p.x - 0.5) * 1.2 + 0.35;
       const ly = (p.y - 0.5) * 1.2 - 0.45;
       const lz = 0.8;
@@ -142,6 +200,8 @@ export function HalftoneHeroStage({ siteName }: { siteName: string }) {
       const nlx = lx / lLen;
       const nly = ly / lLen;
       const nlz = lz / lLen;
+      const pxCursor = p.x * width;
+      const pyCursor = p.y * height;
 
       const projected: Array<{ sx: number; sy: number; z: number; light: number; cursorGlow: number }> = [];
       for (const pt of spherePoints) {
@@ -154,8 +214,10 @@ export function HalftoneHeroStage({ siteName }: { siteName: string }) {
         const sx = cx + x1 * sphereRadius * scale;
         const sy = cy + y2 * sphereRadius * scale;
         const light = Math.max(0.08, x1 * nlx + y2 * nly + z2 * nlz);
-        const cursorDist = Math.hypot(sx - p.x * width, sy - p.y * height);
-        const cursorGlow = cursorDist < 120 ? 1 - cursorDist / 120 : 0;
+        const cdx = sx - pxCursor;
+        const cdy = sy - pyCursor;
+        const cDistSq = cdx * cdx + cdy * cdy;
+        const cursorGlow = p.active && cDistSq < 14400 ? 1 - Math.sqrt(cDistSq) / 120 : 0;
 
         projected.push({ sx, sy, z: z2, light, cursorGlow });
       }
@@ -163,8 +225,8 @@ export function HalftoneHeroStage({ siteName }: { siteName: string }) {
       projected.sort((a, b) => a.z - b.z);
 
       for (const pr of projected) {
-        const depthAlpha = pr.z > 0 ? 0.35 + pr.z * 0.65 : 0.14 + (pr.z + 1) * 0.18;
-        const dotSize = Math.max(0.85, (1.1 + pr.light * 3.1 + pr.cursorGlow * 1.6) * (pr.z > 0 ? 1 : 0.72));
+        const depthAlpha = pr.z > 0 ? 0.38 + pr.z * 0.62 : 0.14 + (pr.z + 1) * 0.18;
+        const dotSize = Math.max(1.05, (1.35 + pr.light * 3.25 + pr.cursorGlow * 1.5) * (pr.z > 0 ? 1 : 0.74));
         const amber = pr.light > 0.45 || pr.cursorGlow > 0.2;
         ctx.fillStyle = amber
           ? `rgba(251, 191, 36, ${Math.min(0.98, depthAlpha * (0.55 + pr.light * 0.55))})`
@@ -173,13 +235,12 @@ export function HalftoneHeroStage({ siteName }: { siteName: string }) {
         ctx.arc(pr.sx, pr.sy, dotSize, 0, Math.PI * 2);
         ctx.fill();
       }
-
-      rafId = requestAnimationFrame(render);
     };
 
     rafId = requestAnimationFrame(render);
     return () => {
       cancelAnimationFrame(rafId);
+      io?.disconnect();
       window.removeEventListener("resize", resize);
     };
   }, [siteName]);
