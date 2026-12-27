@@ -119,6 +119,9 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
   const [videoOsTabs, setVideoOsTabs] = useState<Record<string, "android" | "ios">>({});
   const [nfLinks, setNfLinks] = useState<Record<string, { url: string; expiresIso?: string | null }>>({});
   const [nfRefreshingId, setNfRefreshingId] = useState<string | null>(null);
+  const [tvCodes, setTvCodes] = useState<Record<string, string>>({});
+  const [tvPairingId, setTvPairingId] = useState<string | null>(null);
+  const [tvResult, setTvResult] = useState<Record<string, { ok: boolean; msg: string }>>({});
 
   const fetchDetail = useCallback(async (orderId: string) => {
     try {
@@ -201,6 +204,11 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
       delete next[orderId];
       return next;
     });
+    setTvResult((prev) => {
+      const next = { ...prev };
+      delete next[orderId];
+      return next;
+    });
     setFeedback((prev) => ({
       ...prev,
       [orderId]: {
@@ -236,6 +244,60 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
       ...prev,
       [orderId]: { msg: "Fresh activation link ready! Click Copy or Open below." },
     }));
+  }
+
+  async function handlePairTv(orderId: string) {
+    if (tvPairingId) return;
+    const raw = tvCodes[orderId] ?? "";
+    const digits = raw.replace(/[^0-9]/g, "");
+    if (digits.length !== 8) {
+      setTvResult((prev) => ({
+        ...prev,
+        [orderId]: { ok: false, msg: "Enter the exact 8-digit code shown on your Smart TV (e.g. 1234 5678)." },
+      }));
+      return;
+    }
+
+    setTvPairingId(orderId);
+    setTvResult((prev) => {
+      const next = { ...prev };
+      delete next[orderId];
+      return next;
+    });
+
+    try {
+      const r = await fetch(`/api/inventory/${orderId}/tv-pair`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: digits }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) {
+        setTvResult((prev) => ({
+          ...prev,
+          [orderId]: {
+            ok: true,
+            msg: d.message || "Smart TV paired successfully! Your TV will sign in shortly.",
+          },
+        }));
+        setTvCodes((prev) => ({ ...prev, [orderId]: "" }));
+      } else {
+        setTvResult((prev) => ({
+          ...prev,
+          [orderId]: {
+            ok: false,
+            msg: d.error || "Could not pair TV. Try a fresh 8-digit code or click Get different account.",
+          },
+        }));
+      }
+    } catch {
+      setTvResult((prev) => ({
+        ...prev,
+        [orderId]: { ok: false, msg: "Network error while pairing TV. Please try again." },
+      }));
+    } finally {
+      setTvPairingId(null);
+    }
   }
 
   async function handleTransfer(e: React.FormEvent, orderId: string) {
@@ -737,80 +799,72 @@ export default function InventorySection({ refreshSignal = 0 }: { refreshSignal?
                           {/* TV TAB */}
                           {activeTab === "tv" && (
                             <div className="min-w-0 space-y-3">
-                              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3.5 space-y-3">
+                              <div className="rounded-xl border border-red-400/25 bg-white/[0.025] p-3.5 sm:p-4 space-y-3.5">
                                 <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-red-400">
                                   <Tv className="h-4 w-4 shrink-0" /> Sign In on TV
                                 </p>
 
-                                <ol className="list-decimal space-y-1.5 pl-4 text-xs leading-relaxed text-[#A5B5A9]">
-                                  <li>
-                                    Open Netflix on your TV → choose <strong className="text-white">Sign In</strong> (or{" "}
-                                    <strong className="text-white">Sign in on Web</strong>) to display the TV code on screen.
-                                  </li>
-                                  <li>
-                                    Click <strong className="text-white">1. Open Netflix Login</strong> below to sign into Netflix in this browser.
-                                  </li>
-                                  <li>
-                                    In the same signed-in browser, click{" "}
-                                    <strong className="text-white">2. Login TV</strong> and enter the code shown on your TV.
-                                  </li>
-                                </ol>
+                                <p className="text-xs leading-relaxed text-[#A5B5A9]">
+                                  On your Smart TV: open Netflix → select{" "}
+                                  <strong className="text-white">Sign In</strong> (or{" "}
+                                  <strong className="text-white">Use Code</strong>). Enter the 8-digit TV code below and
+                                  click <strong className="text-white">Pair TV</strong>.
+                                </p>
 
-                                <div className="flex flex-wrap items-center gap-2 pt-1">
-                                  {activeNfUrl ? (
-                                    <a
-                                      href={activeNfUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-red-500"
-                                    >
-                                      1. Open Netflix Login <ExternalLink className="h-3.5 w-3.5" />
-                                    </a>
-                                  ) : reveal.canRefreshNfToken ? (
-                                    <button
-                                      type="button"
-                                      disabled={isRefreshingNf}
-                                      onClick={() => handleRefreshNfToken(it.id)}
-                                      className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
-                                    >
-                                      <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingNf ? "animate-spin" : ""}`} />
-                                      {isRefreshingNf ? "Generating…" : "1. Generate Netflix Login"}
-                                    </button>
-                                  ) : (
-                                    <a
-                                      href="https://www.netflix.com/login"
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/15"
-                                    >
-                                      1. Open netflix.com/login <ExternalLink className="h-3.5 w-3.5" />
-                                    </a>
-                                  )}
-
-                                  <a
-                                    href="https://www.netflix.com/tv2"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-white transition hover:border-white/35"
+                                <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    autoComplete="one-time-code"
+                                    maxLength={9}
+                                    placeholder="1234 5678"
+                                    aria-label="8-digit Smart TV code"
+                                    value={tvCodes[it.id] ?? ""}
+                                    onChange={(e) => {
+                                      const digits = e.target.value.replace(/[^0-9]/g, "").slice(0, 8);
+                                      const formatted =
+                                        digits.length > 4 ? `${digits.slice(0, 4)} ${digits.slice(4)}` : digits;
+                                      setTvCodes((prev) => ({ ...prev, [it.id]: formatted }));
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        handlePairTv(it.id);
+                                      }
+                                    }}
+                                    className="min-w-0 flex-1 rounded-xl border border-white/15 bg-[var(--vault-bg)] px-4 py-3 text-center font-mono text-base font-bold tracking-[0.26em] text-white outline-none placeholder:text-xs placeholder:font-medium placeholder:tracking-[0.2em] placeholder:text-[#A5B5A9]/45 focus:border-red-500"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      tvPairingId === it.id ||
+                                      (tvCodes[it.id] ?? "").replace(/[^0-9]/g, "").length !== 8
+                                    }
+                                    onClick={() => handlePairTv(it.id)}
+                                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-red-600 px-5 py-3 text-xs font-bold tracking-wide text-white shadow-lg shadow-red-900/30 transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
                                   >
-                                    2. Login TV <ExternalLink className="h-3.5 w-3.5" />
-                                  </a>
-
-                                  {activeNfUrl && (
-                                    <button
-                                      type="button"
-                                      onClick={() => copyVal(`${it.id}-nf-tv`, activeNfUrl)}
-                                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 px-3 py-2 text-xs font-medium text-white hover:bg-white/5"
-                                    >
-                                      {copiedId === `${it.id}-nf-tv` ? (
-                                        <Check className="h-3.5 w-3.5 text-emerald-400" />
-                                      ) : (
-                                        <Copy className="h-3.5 w-3.5" />
-                                      )}
-                                      {copiedId === `${it.id}-nf-tv` ? "Copied Link" : "Copy Link"}
-                                    </button>
-                                  )}
+                                    {tvPairingId === it.id ? (
+                                      <>
+                                        <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Pairing…
+                                      </>
+                                    ) : (
+                                      "Pair TV →"
+                                    )}
+                                  </button>
                                 </div>
+
+                                {tvResult[it.id] && (
+                                  <div
+                                    role="status"
+                                    className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                                      tvResult[it.id].ok
+                                        ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-200"
+                                        : "border-red-400/40 bg-red-500/15 text-red-200"
+                                    }`}
+                                  >
+                                    {tvResult[it.id].msg}
+                                  </div>
+                                )}
                               </div>
                             </div>
                           )}

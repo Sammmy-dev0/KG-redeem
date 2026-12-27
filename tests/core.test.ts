@@ -922,3 +922,96 @@ describe("nftoken generator helpers", async () => {
     expect(updatedPayload.nfTokenUrl).toBe("https://netflix.com/?nftoken=FRESH_TOKEN_XYZ");
   });
 });
+
+describe("netflix TV /tv2 pairing helper", async () => {
+  const { normalizeTvCode, extractTv2Tokens, pairNetflixTvCode } = await import("@/lib/netflixTv");
+
+  it("normalizes 8-digit TV codes and rejects invalid lengths", () => {
+    expect(normalizeTvCode("1234 5678")).toBe("12345678");
+    expect(normalizeTvCode("9876-5432")).toBe("98765432");
+    expect(normalizeTvCode("123456")).toBeNull();
+    expect(normalizeTvCode("abcdefgh")).toBeNull();
+  });
+
+  it("extracts closest unescaped serverScreenUpdate and serverState tokens from /tv2 HTML", () => {
+    const html = `
+      <script>
+        window.__CTX = {"serverState":"farState\\x3D0","padding":"000000000000000000000000000000000000000000000000","requestScreenUpdate_serverScreenUpdate":"upd\\x2B1\\x2F2\\x3D","serverState":"nearState\\x3D9"};
+      </script>
+    `;
+    expect(extractTv2Tokens(html)).toEqual({
+      serverScreenUpdate: "upd+1/2=",
+      serverState: "nearState=9",
+    });
+  });
+
+  it("pairs Smart TV on approved CLCSScreenUpdate and handles invalid codes & expired cookies", async () => {
+    const cookieStr = "NetflixId=live_cookie_123; SecureNetflixId=sec_123";
+
+    const okFetch = (async (url: string) => {
+      if (url.includes("/browse")) {
+        return new Response("<html>Browse</html>", { status: 200 });
+      }
+      if (url.includes("/tv2")) {
+        return new Response(
+          `{"requestScreenUpdate_serverScreenUpdate":"tok\\x2F1","serverState":"st\\x3D2"}`,
+          { status: 200 }
+        );
+      }
+      if (url.includes("/graphql")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              result: {
+                __typename: "CLCSScreenUpdateEffect",
+                screen: { loggingViewName: "rendezvousSuccess" },
+              },
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("OK", { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const okRes = await pairNetflixTvCode(cookieStr, "1234 5678", okFetch);
+    expect(okRes.ok).toBe(true);
+
+    const badCodeFetch = (async (url: string) => {
+      if (url.includes("/browse")) return new Response("<html>Browse</html>", { status: 200 });
+      if (url.includes("/tv2")) {
+        return new Response(`{"serverScreenUpdate":"tok","serverState":"st"}`, { status: 200 });
+      }
+      if (url.includes("/graphql")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              result: {
+                status: "invalid",
+                screen: { loggingViewName: "rendezvousCodeEntry" },
+              },
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("OK", { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const badCodeRes = await pairNetflixTvCode(cookieStr, "88889999", badCodeFetch);
+    expect(badCodeRes).toMatchObject({ ok: false, reason: "invalid_code" });
+
+    const expiredFetch = (async (url: string) => {
+      if (url.includes("/browse")) {
+        return new Response("", {
+          status: 302,
+          headers: { location: "https://www.netflix.com/login" },
+        });
+      }
+      return new Response("<html>Login</html>", { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const expiredRes = await pairNetflixTvCode(cookieStr, "12345678", expiredFetch);
+    expect(expiredRes).toMatchObject({ ok: false, reason: "expired_cookie" });
+  });
+});
