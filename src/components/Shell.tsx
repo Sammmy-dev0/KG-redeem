@@ -132,33 +132,43 @@ export default function Shell({
   }
 
   const navList = (onPick?: () => void) => (
-    <nav className="space-y-1">
-      {LINKS.map((item) => {
+    <nav className="kg-dashboard-nav space-y-1">
+      {LINKS.map((item, idx) => {
         const active = path === item.href;
         const Icon = item.icon;
         return (
-          <Link
-            key={item.href}
-            href={item.href}
-            onClick={onPick}
-            className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition ${
-              active
-                ? "bg-[var(--vault-card)] font-medium text-[var(--vault-accent)] shadow-inner"
-                : "text-[#A5B5A9] hover:bg-white/5 hover:text-white"
-            }`}
-          >
-            <Icon className="h-4 w-4 shrink-0" />
-            <span>{item.label}</span>
-          </Link>
+          <div key={item.href}>
+            {(idx === 3 || idx === 5) && (
+              <div className="kg-dashboard-nav-divider my-2.5 h-px bg-white/10" aria-hidden="true" />
+            )}
+            <Link
+              href={item.href}
+              onClick={onPick}
+              className={`kg-dashboard-nav-item relative flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition ${
+                active
+                  ? "kg-dashboard-nav-active bg-[var(--vault-card)] font-medium text-[var(--vault-accent)] shadow-inner"
+                  : "text-[#A5B5A9] hover:bg-white/5 hover:text-white"
+              }`}
+            >
+              <span className="kg-dashboard-nav-indicator" aria-hidden="true" />
+              <span className="kg-dashboard-icon-wrap flex h-7 w-7 shrink-0 items-center justify-center rounded-full">
+                <Icon className="h-4 w-4 shrink-0" />
+              </span>
+              <span className="truncate">{item.label}</span>
+            </Link>
+          </div>
         );
       })}
+      <div className="kg-dashboard-nav-divider my-2.5 h-px bg-white/10" aria-hidden="true" />
       <Link
         href="/admin"
         onClick={onPick}
-        className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm text-[#A5B5A9] transition hover:bg-white/5 hover:text-white"
+        className="kg-dashboard-nav-item relative flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm text-[#A5B5A9] transition hover:bg-white/5 hover:text-white"
       >
-        <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--vault-accent)]" />
-        <span>Admin Panel</span>
+        <span className="kg-dashboard-icon-wrap flex h-7 w-7 shrink-0 items-center justify-center rounded-full">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--vault-accent)]" />
+        </span>
+        <span className="truncate">Admin Panel</span>
       </Link>
     </nav>
   );
@@ -282,7 +292,7 @@ export default function Shell({
         {mobileOpen && (
           <div className="fixed inset-0 z-40 flex lg:hidden">
             <div className="fixed inset-0 bg-black/70" onClick={() => setMobileOpen(false)} />
-            <div className="relative z-10 flex w-72 flex-col border-r border-white/10 bg-[var(--vault-secondary)] p-5">
+            <div className="kg-dashboard-drawer relative z-10 flex w-72 flex-col border-r border-white/10 bg-[var(--vault-secondary)] p-5">
               <div className="mb-6 flex items-center justify-between">
                 <span className="text-xl font-bold text-[var(--vault-accent)]">{settings.site_name}</span>
                 <button aria-label="Close menu" onClick={() => setMobileOpen(false)} className="p-1 text-[#A5B5A9]">

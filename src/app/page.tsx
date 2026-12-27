@@ -87,18 +87,39 @@ export default async function HomePage({
 
       {/* Header Navigation (Landing page: clean site title without logo mark, no Admin Panel link) */}
       <header className="kg-landing-header relative z-30 mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-5 sm:px-8">
-        <Link href="/" className="kg-landing-brand inline-flex items-center gap-2 text-lg font-bold tracking-tight text-white">
-          <span className="kg-brand-dot hidden h-2 w-2 rounded-full bg-[var(--vault-accent)]" aria-hidden="true" />
-          <span>{settings.site_name}</span>
-        </Link>
+        <div className="flex items-center gap-4">
+          <Link href="/" className="kg-landing-brand inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-white">
+            <span className="kg-brand-dot hidden h-2 w-2 rounded-full bg-[var(--vault-accent)]" aria-hidden="true" />
+            <span className="kg-prime-brand-mark hidden h-7 w-7 items-center justify-center rounded-lg border border-sky-300/30 bg-sky-400/15 text-xs font-extrabold text-sky-300" aria-hidden="true">
+              ◆
+            </span>
+            <span>{settings.site_name}</span>
+          </Link>
+          <span className="kg-nav-divider hidden h-5 w-px bg-white/15 lg:block" aria-hidden="true" />
+        </div>
 
         {/* Mobile & Tablet (< 1024px): Animated Hamburger Menu */}
-        <div className="kg-landing-mobile lg:hidden">
+        <div className="kg-landing-mobile flex items-center gap-2 lg:hidden">
+          <Link
+            href="/signup"
+            className="kg-mobile-cta hidden rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#050b1a] shadow-sm transition hover:bg-sky-50"
+          >
+            Get Started
+          </Link>
           <LandingMenu customLinks={customLinks} showAdmin={false} />
         </div>
 
         {/* PC / Desktop (>= 1024px): Cool Theme-Aware Navbar */}
         <nav className="kg-landing-nav hidden items-center gap-2 text-sm lg:flex">
+          <a href="#features" className="kg-nav-extra-link hidden px-3 py-1.5 text-slate-300 transition hover:text-white">
+            Features
+          </a>
+          <a href="#catalog" className="kg-nav-extra-link hidden px-3 py-1.5 text-slate-300 transition hover:text-white">
+            Catalog
+          </a>
+          <a href="#faq" className="kg-nav-extra-link hidden px-3 py-1.5 text-slate-300 transition hover:text-white">
+            FAQ
+          </a>
           {customLinks.map((c) => (
             <Link key={c.page_key} href={c.slug} className="kg-nav-link px-3 py-1.5 text-zinc-400 transition hover:text-white">
               {c.title}
@@ -111,7 +132,7 @@ export default async function HomePage({
             href="/signup"
             className="kg-nav-cta rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-black transition hover:bg-zinc-200"
           >
-            Sign up
+            Get Started
           </Link>
         </nav>
       </header>
@@ -241,7 +262,7 @@ export default async function HomePage({
                 )}
 
                 {activeTheme === "prime" && (
-                  <div className="lg:col-span-6">
+                  <div className="hidden lg:block lg:col-span-6">
                     <PrimeBestSellerShowcase product={bestSellerProduct} siteName={settings.site_name} />
                   </div>
                 )}
@@ -249,7 +270,7 @@ export default async function HomePage({
             </section>
 
             {/* Feature Cards (Hover-only Frutiger shimmer) */}
-            <section className="mx-auto max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
+            <section id="features" className="mx-auto max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
               <div className="grid gap-5 md:grid-cols-3">
                 <div className="frutiger-box rounded-3xl border border-white/10 bg-gradient-to-b from-[#131318] to-[#0a0a0d] p-6">
                   <div aria-hidden="true" className="frutiger-layer frutiger-top-glow" />
@@ -308,7 +329,7 @@ export default async function HomePage({
             </section>
 
             {/* Available Products */}
-            <section className="mx-auto max-w-6xl px-5 pb-14 sm:px-8 sm:pb-16">
+            <section id="catalog" className="mx-auto max-w-6xl px-5 pb-14 sm:px-8 sm:pb-16">
               <div className="mb-8 flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">Catalog</p>
