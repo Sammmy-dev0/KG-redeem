@@ -1092,21 +1092,15 @@ html.site-theme-prime .kg-landing-header {
   padding: 0.55rem 0.65rem 0.55rem 1.35rem;
 }
 
-html.site-theme-prime .kg-landing-header .kg-prime-brand-mark {
-  display: inline-flex;
-}
-
-html.site-theme-prime .kg-landing-header .kg-nav-divider {
-  display: block;
+@media (min-width: 1024px) {
+  html.site-theme-prime .kg-landing-header .kg-nav-divider {
+    display: block;
+  }
 }
 
 html.site-theme-prime .kg-landing-header .kg-landing-brand {
   color: #f8fafc;
   font-size: 1rem;
-}
-
-html.site-theme-prime .kg-landing-header .kg-mobile-cta {
-  display: inline-flex;
 }
 
 html.site-theme-prime .kg-landing-header .kg-nav-extra-link {
@@ -1129,7 +1123,7 @@ html.site-theme-prime .kg-landing-header .kg-nav-login:hover {
   color: #ffffff;
 }
 
-html.site-theme-prime .kg-landing-header .kg-nav-cta {
+html.site-theme-prime .kg-landing-root .kg-landing-header a.kg-nav-cta {
   border-radius: 9999px;
   background: #ffffff;
   color: #061126;
@@ -1138,7 +1132,7 @@ html.site-theme-prime .kg-landing-header .kg-nav-cta {
   box-shadow: 0 4px 14px rgba(255, 255, 255, 0.14);
 }
 
-html.site-theme-prime .kg-landing-header .kg-nav-cta:hover {
+html.site-theme-prime .kg-landing-root .kg-landing-header a.kg-nav-cta:hover {
   background: #e0f2fe;
 }
 

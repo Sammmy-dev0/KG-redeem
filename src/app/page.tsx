@@ -81,22 +81,13 @@ export default async function HomePage({
         <div className="flex items-center gap-4">
           <Link href="/" className="kg-landing-brand inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-white">
             <span className="kg-brand-dot hidden h-2 w-2 rounded-full bg-[var(--vault-accent)]" aria-hidden="true" />
-            <span className="kg-prime-brand-mark hidden h-7 w-7 items-center justify-center rounded-lg border border-sky-300/30 bg-sky-400/15 text-xs font-extrabold text-sky-300" aria-hidden="true">
-              ◆
-            </span>
             <span>{settings.site_name}</span>
           </Link>
-          <span className="kg-nav-divider hidden h-5 w-px bg-white/15 lg:block" aria-hidden="true" />
+          <span className="kg-nav-divider hidden h-5 w-px bg-white/15" aria-hidden="true" />
         </div>
 
         {/* Mobile & Tablet (< 1024px): Animated Hamburger Menu */}
         <div className="kg-landing-mobile flex items-center gap-2 lg:hidden">
-          <Link
-            href="/signup"
-            className="kg-mobile-cta hidden rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-[#050b1a] shadow-sm transition hover:bg-sky-50"
-          >
-            Get Started
-          </Link>
           <LandingMenu customLinks={customLinks} showAdmin={false} />
         </div>
 
@@ -123,7 +114,7 @@ export default async function HomePage({
             href="/signup"
             className="kg-nav-cta rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-black transition hover:bg-zinc-200"
           >
-            Get Started
+            Sign up
           </Link>
         </nav>
       </header>
