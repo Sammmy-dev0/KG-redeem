@@ -15,7 +15,6 @@ import {
   Menu,
   X,
   Download,
-  Paintbrush,
   Megaphone,
   Ticket,
   Gift,
@@ -29,7 +28,6 @@ import {
   resolveThemeColors,
   type SiteTheme,
 } from "@/lib/theme";
-import VisualEditor from "./VisualEditor";
 import DeliveryInstructionsEditor from "./DeliveryInstructionsEditor";
 import ManageStockPanel from "./ManageStockPanel";
 import SupportAdminPanel from "./SupportAdminPanel";
@@ -1298,7 +1296,6 @@ const TABS = [
   { id: "discord_tickets", label: "Discord Tickets", icon: Ticket },
   { id: "giveaways", label: "Giveaways", icon: Gift },
   { id: "nftoken", label: "NFToken Generator", icon: Tv },
-  { id: "editor", label: "Visual Website Editor", icon: Paintbrush },
   { id: "settings", label: "Settings", icon: Settings },
 ] as const;
 
@@ -1533,7 +1530,6 @@ export default function AdminApp({
           {tab === "nftoken" && (
             <NfTokenGeneratorPanel api={api} inp={inp} card={card} btn={btn} ghost={ghost} />
           )}
-          {tab === "editor" && <VisualEditor api={api} uploadImage={uploadImage} />}
           {tab === "settings" && <SettingsAndLogs activeTheme={siteTheme} onSelectTheme={handleSelectTheme} />}
         </main>
       </div>
