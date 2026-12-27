@@ -48,9 +48,19 @@ import {
   getDefaultDashboardHeroTree,
   getDefaultHomeTree,
   getDefaultLegalTree,
+  invalidateSitePagesCache,
 } from "@/lib/editor";
-import { ensureSiteThemeColumn, getSiteSettings, normalizeSiteTheme } from "@/lib/settings";
-import { ensureProductPurchaseSchema, normalizePurchaseUrl } from "@/lib/products";
+import {
+  ensureSiteThemeColumn,
+  getSiteSettings,
+  invalidateSiteSettingsCache,
+  normalizeSiteTheme,
+} from "@/lib/settings";
+import {
+  ensureProductPurchaseSchema,
+  invalidateProductsCache,
+  normalizePurchaseUrl,
+} from "@/lib/products";
 import { getRequestOrigin } from "@/lib/discord";
 import {
   buildDiscordPosterPayload,
@@ -329,6 +339,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
           d.walkthrough_ios_url || null,
         ]
       );
+      await invalidateProductsCache();
       return J({ id: p.id }, 201);
     }
 
@@ -343,12 +354,14 @@ async function route(method: string, path: string, req: Request, body: Record<st
         `UPDATE products SET ${sets.map(([k], i) => `${k} = $${i + 2}`).join(", ")} WHERE id = $1`,
         [id, ...sets.map(([, v]) => v)]
       );
+      await invalidateProductsCache();
       return J({ ok: true });
     }
 
     case "POST products/delete": {
       const { id } = z.object({ id: uuid }).parse(body);
       await pool.query(`DELETE FROM products WHERE id = $1`, [id]);
+      await invalidateProductsCache();
       return J({ ok: true });
     }
 
@@ -566,6 +579,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
         delta: 1,
         details: "Single stock item added",
       });
+      await invalidateProductsCache();
       return J({ ok: true, id: inserted.id }, 201);
     }
 
@@ -635,6 +649,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
       } finally {
         db.release();
       }
+      if (insertedCount > 0) await invalidateProductsCache();
       return J(
         {
           added: insertedCount,
@@ -1494,6 +1509,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
       await ensureSiteThemeColumn();
       const d = z.object({ theme: z.enum(["classic", "aura", "onyx", "sellearn", "halftone", "prime"]) }).parse(body);
       await pool.query(`UPDATE site_settings SET theme = $1, updated_at = now() WHERE id = 1`, [d.theme]);
+      await invalidateSiteSettingsCache();
       await audit(admin.id, "theme.update", { theme: d.theme }, clientIp(req));
       return J({ ok: true, theme: d.theme });
     }
@@ -1546,6 +1562,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
           nextTheme ?? null,
         ]
       );
+      await invalidateSiteSettingsCache();
       return J({ ok: true });
     }
 
@@ -1579,6 +1596,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
          VALUES ($1, $2, $3, false, $4::jsonb, $4::jsonb, $5)`,
         [pageKey, d.title.trim(), `/p/${d.slug}`, JSON.stringify(starter), admin.id]
       );
+      await invalidateSitePagesCache();
       return J({ pageKey }, 201);
     }
 
@@ -1633,6 +1651,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
             [d.pageKey, admin.id]
           );
       if (res.rowCount === 0) return J({ error: "Page not found" }, 404);
+      await invalidateSitePagesCache();
       return J({ ok: true });
     }
 
@@ -1657,6 +1676,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
           [d.pageKey, admin.id]
         );
       }
+      await invalidateSitePagesCache();
       return J({ ok: true });
     }
 
@@ -1665,6 +1685,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
       const d = z.object({ pageKey: z.string().min(1).max(80) }).parse(body);
       const res = await pool.query(`DELETE FROM site_pages WHERE page_key = $1 AND is_system = false`, [d.pageKey]);
       if (res.rowCount === 0) return J({ error: "System pages cannot be deleted" }, 400);
+      await invalidateSitePagesCache();
       return J({ ok: true });
     }
 

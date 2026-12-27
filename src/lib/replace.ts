@@ -11,8 +11,11 @@ let schemaPromise: Promise<void> | null = null;
 export function ensureReplaceSchema() {
   if (!schemaPromise) {
     schemaPromise = (async () => {
-      await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone text`);
-      await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone_updated_at timestamptz`);
+      await pool.query(
+        `ALTER TABLE users
+           ADD COLUMN IF NOT EXISTS timezone text,
+           ADD COLUMN IF NOT EXISTS timezone_updated_at timestamptz`
+      );
       await pool.query(`ALTER TABLE products ALTER COLUMN daily_replacement_limit SET DEFAULT 10`);
       await pool.query(
         `CREATE TABLE IF NOT EXISTS app_migrations (id text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`
@@ -94,12 +97,21 @@ export function getLocalDayBounds(now: Date, timeZone: string): { dayStart: Date
  * Prevents timezone-hopping abuse by throttling manual/client timezone switches to once per 24 hours.
  */
 export async function resolveUserTimeZone(userId: string, hintTz?: string | null): Promise<string> {
-  await ensureReplaceSchema();
   const validHint = parseValidTimeZone(hintTz);
 
-  const {
-    rows: [u],
-  } = await pool.query(`SELECT timezone, timezone_updated_at FROM users WHERE id = $1`, [userId]);
+  let u: { timezone?: string | null; timezone_updated_at?: string | Date | null } | undefined;
+  try {
+    const res = await pool.query(`SELECT timezone, timezone_updated_at FROM users WHERE id = $1`, [userId]);
+    u = res.rows[0];
+  } catch (err: unknown) {
+    if ((err as { code?: string })?.code === "42703") {
+      await ensureReplaceSchema();
+      const res = await pool.query(`SELECT timezone, timezone_updated_at FROM users WHERE id = $1`, [userId]);
+      u = res.rows[0];
+    } else {
+      throw err;
+    }
+  }
 
   const stored = parseValidTimeZone(u?.timezone);
   if (!validHint) return stored ?? "UTC";

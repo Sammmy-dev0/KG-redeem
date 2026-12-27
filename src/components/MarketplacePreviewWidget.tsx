@@ -1,16 +1,24 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import type { PublicProductItem } from "@/lib/products";
 
-export default function MarketplacePreviewWidget() {
-  const [products, setProducts] = useState<any[] | null>(null);
+export default function MarketplacePreviewWidget({
+  initialProducts,
+}: {
+  initialProducts?: PublicProductItem[];
+}) {
+  const [products, setProducts] = useState<PublicProductItem[] | null>(
+    initialProducts ? initialProducts.slice(0, 6) : null
+  );
 
   useEffect(() => {
-    fetch("/api/products", { cache: "no-store" })
+    if (initialProducts !== undefined) return;
+    fetch("/api/products")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setProducts((d?.products ?? []).slice(0, 6)))
       .catch(() => setProducts([]));
-  }, []);
+  }, [initialProducts]);
 
   if (products === null) {
     return (

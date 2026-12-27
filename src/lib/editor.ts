@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { pool } from "./db";
+import { cachedQuery, invalidateCacheTags, requestMemo } from "./cache";
 import type { SiteSettings } from "./settings";
 
 export type Breakpoint = "desktop" | "tablet" | "mobile";
@@ -630,37 +631,52 @@ export async function ensureSystemPages(settings: SiteSettings) {
   }
 }
 
-export async function getPageTree(
-  pageKey: string,
-  useDraft: boolean,
-  settings: SiteSettings
-): Promise<EditorNode[] | null> {
-  try {
-    const { rows } = await pool.query(
-      `SELECT draft_tree, published_tree FROM site_pages WHERE page_key = $1`,
-      [pageKey]
-    );
-    if (rows[0]) {
-      return (useDraft ? rows[0].draft_tree : rows[0].published_tree) as EditorNode[];
-    }
-  } catch {
-    // Fallback below if table hasn't been migrated yet
-  }
-
-  if (pageKey === "home") return getDefaultHomeTree(settings.site_name, settings.description);
-  if (pageKey === "dashboard_hero") return getDefaultDashboardHeroTree(settings.site_name);
-  if (pageKey === "terms") return getDefaultLegalTree("Terms & Conditions", settings.terms_text);
-  if (pageKey === "privacy") return getDefaultLegalTree("Privacy Policy", settings.privacy_text);
-  return null;
+export async function invalidateSitePagesCache(): Promise<void> {
+  await invalidateCacheTags("site-pages");
 }
 
-export async function listCustomNavLinks(): Promise<Array<{ page_key: string; title: string; slug: string }>> {
-  try {
-    const { rows } = await pool.query(
-      `SELECT page_key, title, slug FROM site_pages WHERE is_system = false AND slug IS NOT NULL ORDER BY title ASC`
-    );
-    return rows;
-  } catch {
-    return [];
+export const getPageTree = requestMemo(
+  async (pageKey: string, useDraft: boolean, settings: SiteSettings): Promise<EditorNode[] | null> => {
+    const loadFromDb = async (): Promise<EditorNode[] | null> => {
+      try {
+        const { rows } = await pool.query(
+          `SELECT draft_tree, published_tree FROM site_pages WHERE page_key = $1`,
+          [pageKey]
+        );
+        if (rows[0]) {
+          return (useDraft ? rows[0].draft_tree : rows[0].published_tree) as EditorNode[];
+        }
+      } catch {
+        // Fallback below if table hasn't been migrated yet
+      }
+      return null;
+    };
+
+    const rowTree = useDraft
+      ? await loadFromDb()
+      : await cachedQuery(`site-page-pub:${pageKey}`, ["site-pages"], 60, loadFromDb);
+
+    if (rowTree) return rowTree;
+
+    if (pageKey === "home") return getDefaultHomeTree(settings.site_name, settings.description);
+    if (pageKey === "dashboard_hero") return getDefaultDashboardHeroTree(settings.site_name);
+    if (pageKey === "terms") return getDefaultLegalTree("Terms & Conditions", settings.terms_text);
+    if (pageKey === "privacy") return getDefaultLegalTree("Privacy Policy", settings.privacy_text);
+    return null;
   }
-}
+);
+
+export const listCustomNavLinks = requestMemo(
+  async (): Promise<Array<{ page_key: string; title: string; slug: string }>> => {
+    return cachedQuery("site-custom-nav-links-v1", ["site-pages"], 60, async () => {
+      try {
+        const { rows } = await pool.query(
+          `SELECT page_key, title, slug FROM site_pages WHERE is_system = false AND slug IS NOT NULL ORDER BY title ASC`
+        );
+        return rows;
+      } catch {
+        return [];
+      }
+    });
+  }
+);

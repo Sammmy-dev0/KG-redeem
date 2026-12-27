@@ -11,8 +11,10 @@ export default async function DashboardPage({
   searchParams: Promise<{ preview?: string }>;
 }) {
   const sp = await searchParams;
-  const isPreview = sp.preview === "1" && Boolean(await getAdmin());
-  const s = await getSiteSettings();
+  const [isPreview, s] = await Promise.all([
+    sp.preview === "1" ? getAdmin().then(Boolean) : Promise.resolve(false),
+    getSiteSettings(),
+  ]);
   const heroTree = (await getPageTree("dashboard_hero", isPreview, s)) ?? getDefaultDashboardHeroTree(s.site_name);
   return <DashboardOverview heroTree={heroTree} isPreview={isPreview} />;
 }

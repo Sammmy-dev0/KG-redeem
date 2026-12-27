@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { pool } from "./db";
+import { requestMemo } from "./cache";
 import { decrypt, hmac, sha256, newRecoveryCode, normalizeCode } from "./crypto";
 import { verifyTotpCode } from "./totp";
 
@@ -187,19 +188,26 @@ export async function createSession(userId: string, remember: boolean, req: Requ
 
 /** Sliding session refresh: extends DB expiry and persistent cookie maxAge once per 24h while active. */
 export async function refreshCustomerSession(req: Request): Promise<{ valid: boolean; refreshed: boolean }> {
-  await ensureSessionSchema();
   const jar = await cookies();
   const token = jar.get("sid")?.value;
   if (!token) return { valid: false, refreshed: false };
 
   const hash = sha256(token);
-  const { rows } = await pool.query(
-    `SELECT s.expires_at, s.ttl_seconds
+  const selectSql = `SELECT s.expires_at, s.ttl_seconds
        FROM sessions s
        JOIN users u ON u.id = s.user_id
-      WHERE s.token_hash = $1 AND s.expires_at > now() AND u.status = 'active'`,
-    [hash]
-  );
+      WHERE s.token_hash = $1 AND s.expires_at > now() AND u.status = 'active'`;
+  let rows;
+  try {
+    ({ rows } = await pool.query(selectSql, [hash]));
+  } catch (err: unknown) {
+    if ((err as { code?: string })?.code === "42703") {
+      await ensureSessionSchema();
+      ({ rows } = await pool.query(selectSql, [hash]));
+    } else {
+      throw err;
+    }
+  }
   const row = rows[0] as { expires_at: Date; ttl_seconds: number } | undefined;
   if (!row) return { valid: false, refreshed: false };
 
@@ -222,7 +230,7 @@ export async function refreshCustomerSession(req: Request): Promise<{ valid: boo
   return { valid: true, refreshed: true };
 }
 
-export async function getSessionUser() {
+export const getSessionUser = requestMemo(async () => {
   const token = (await cookies()).get("sid")?.value;
   if (!token) return null;
   const hash = sha256(token);
@@ -234,7 +242,7 @@ export async function getSessionUser() {
     [hash]
   );
   return (rows[0] as { id: string; username: string; email: string; session_id: string } | undefined) ?? null;
-}
+});
 
 export async function destroySession() {
   const jar = await cookies();
@@ -250,26 +258,36 @@ export const endAllSessions = (userId: string) => pool.query(`DELETE FROM sessio
 let customer2faPromise: Promise<void> | null = null;
 export function ensureCustomer2faSchema() {
   if (!customer2faPromise) {
-    customer2faPromise = (async () => {
-      await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret_enc bytea`);
-      await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_enc bytea`);
-      await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled boolean NOT NULL DEFAULT false`);
-      await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step bigint`);
-    })().catch((err) => {
-      customer2faPromise = null;
-      throw err;
-    });
+    customer2faPromise = pool
+      .query(
+        `ALTER TABLE users
+           ADD COLUMN IF NOT EXISTS totp_secret_enc bytea,
+           ADD COLUMN IF NOT EXISTS totp_pending_enc bytea,
+           ADD COLUMN IF NOT EXISTS totp_enabled boolean NOT NULL DEFAULT false,
+           ADD COLUMN IF NOT EXISTS totp_last_step bigint`
+      )
+      .then(() => undefined)
+      .catch((err) => {
+        customer2faPromise = null;
+        throw err;
+      });
   }
   return customer2faPromise;
 }
 
 export async function userHas2fa(userId: string): Promise<boolean> {
-  await ensureCustomer2faSchema();
-  const { rows } = await pool.query(
-    `SELECT totp_enabled, totp_secret_enc FROM users WHERE id = $1 LIMIT 1`,
-    [userId]
-  );
-  return Boolean(rows[0]?.totp_enabled && rows[0]?.totp_secret_enc);
+  const sql = `SELECT totp_enabled, totp_secret_enc FROM users WHERE id = $1 LIMIT 1`;
+  try {
+    const { rows } = await pool.query(sql, [userId]);
+    return Boolean(rows[0]?.totp_enabled && rows[0]?.totp_secret_enc);
+  } catch (err: unknown) {
+    if ((err as { code?: string })?.code === "42703") {
+      await ensureCustomer2faSchema();
+      const { rows } = await pool.query(sql, [userId]);
+      return Boolean(rows[0]?.totp_enabled && rows[0]?.totp_secret_enc);
+    }
+    throw err;
+  }
 }
 
 function signUser2faChallenge(userId: string, remember: boolean, expMs: number, nonce: string): string {

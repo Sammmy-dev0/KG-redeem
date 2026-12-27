@@ -2,6 +2,7 @@ import argon2 from "argon2";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { pool } from "./db";
+import { requestMemo } from "./cache";
 import { decrypt, hmac, normalizeCode, sha256 } from "./crypto";
 import { clientIp, isSecureRequest, shouldRefreshSession } from "./auth";
 import { sendAdminDiscordAlert } from "./adminSecurity";
@@ -22,13 +23,14 @@ let adminSchemaPromise: Promise<void> | null = null;
 export function ensureAdminSecuritySchema() {
   if (!adminSchemaPromise) {
     adminSchemaPromise = (async () => {
-      await pool.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_secret_enc bytea`);
-      await pool.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_pending_enc bytea`);
-      await pool.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_enabled boolean NOT NULL DEFAULT false`);
       await pool.query(
-        `ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_recovery_hashes jsonb NOT NULL DEFAULT '[]'::jsonb`
+        `ALTER TABLE admin_users
+           ADD COLUMN IF NOT EXISTS totp_secret_enc bytea,
+           ADD COLUMN IF NOT EXISTS totp_pending_enc bytea,
+           ADD COLUMN IF NOT EXISTS totp_enabled boolean NOT NULL DEFAULT false,
+           ADD COLUMN IF NOT EXISTS totp_recovery_hashes jsonb NOT NULL DEFAULT '[]'::jsonb,
+           ADD COLUMN IF NOT EXISTS totp_last_step bigint`
       );
-      await pool.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_last_step bigint`);
       await pool.query(`ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS admin_discord_webhook_enc bytea`);
       await pool.query(
         `CREATE TABLE IF NOT EXISTS app_migrations (id text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`
@@ -356,8 +358,7 @@ export async function verifyAdmin2FA(
   return { status: "authenticated", admin };
 }
 
-export async function getAdmin(): Promise<Admin | null> {
-  await ensureAdminSecuritySchema();
+export const getAdmin = requestMemo(async (): Promise<Admin | null> => {
   const token = (await cookies()).get("asid")?.value;
   if (!token) return null;
   const { rows } = await pool.query(
@@ -368,10 +369,9 @@ export async function getAdmin(): Promise<Admin | null> {
     [sha256(token), ALLOWED_ADMIN_EMAIL]
   );
   return (rows[0] as Admin | undefined) ?? null;
-}
+});
 
 export async function refreshAdminSession(req: Request): Promise<void> {
-  await ensureAdminSecuritySchema();
   const jar = await cookies();
   const token = jar.get("asid")?.value;
   if (!token) return;

@@ -10,9 +10,11 @@ export default async function SignupPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
-  const user = await getSessionUser();
+  const [user, settings, { error }] = await Promise.all([
+    getSessionUser(),
+    getSiteSettings(),
+    searchParams,
+  ]);
   if (user) redirect("/dashboard");
-  const settings = await getSiteSettings();
-  const { error } = await searchParams;
   return <AuthForm mode="signup" siteName={settings.site_name} logoUrl={settings.logo_url} initialError={error ?? ""} />;
 }

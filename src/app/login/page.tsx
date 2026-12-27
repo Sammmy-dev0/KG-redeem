@@ -10,10 +10,12 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ error?: string; verify2fa?: string }>;
 }) {
-  const user = await getSessionUser();
+  const [user, settings, { error, verify2fa }] = await Promise.all([
+    getSessionUser(),
+    getSiteSettings(),
+    searchParams,
+  ]);
   if (user) redirect("/dashboard");
-  const settings = await getSiteSettings();
-  const { error, verify2fa } = await searchParams;
   return (
     <AuthForm
       mode="login"

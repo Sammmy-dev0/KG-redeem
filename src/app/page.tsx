@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { KeyRound, Lock, Zap } from "lucide-react";
 import { getSessionUser } from "@/lib/auth";
 import { getAdmin } from "@/lib/admin";
-import { pool } from "@/lib/db";
+import { getPublicProducts } from "@/lib/products";
 import { getSiteSettings, normalizeSiteTheme } from "@/lib/settings";
 import { getDefaultHomeTree, getPageTree, listCustomNavLinks } from "@/lib/editor";
 import PageRenderer from "@/components/PageRenderer";
@@ -26,46 +26,37 @@ export default async function HomePage({
 }) {
   const sp = await searchParams;
   const isPreviewReq = sp.preview === "1";
-  const admin = isPreviewReq ? await getAdmin() : null;
+
+  const [admin, user, settings, customLinks, publicProducts] = await Promise.all([
+    isPreviewReq ? getAdmin() : Promise.resolve(null),
+    isPreviewReq ? Promise.resolve(null) : getSessionUser(),
+    getSiteSettings(),
+    listCustomNavLinks(),
+    getPublicProducts().catch(() => []),
+  ]);
+
   const useDraft = Boolean(isPreviewReq && admin);
+  if (!useDraft && user) redirect("/dashboard");
 
-  if (!useDraft) {
-    const user = await getSessionUser();
-    if (user) redirect("/dashboard");
-  }
-
-  const settings = await getSiteSettings();
   const activeTheme = normalizeSiteTheme(settings.theme);
-  const customLinks = await listCustomNavLinks();
   const draftTree = useDraft
     ? (await getPageTree("home", true, settings)) ?? getDefaultHomeTree(settings.site_name, settings.description)
     : null;
 
-  const bestSellerProduct =
-    activeTheme === "prime" && !useDraft
-      ? await pool
-          .query(
-            `SELECT p.id, p.name, p.category, p.description, p.logo_url, p.purchase_url,
-                    (p.available AND EXISTS (
-                      SELECT 1 FROM inventory i
-                       WHERE i.product_id = p.id AND i.status = 'available' AND (i.expires_at IS NULL OR i.expires_at > now())
-                    )) AS in_stock,
-                    (SELECT count(*)::int FROM orders o WHERE o.product_id = p.id) AS orders_count
-               FROM products p
-              WHERE p.visible = true
-              ORDER BY orders_count DESC, p.created_at DESC
-              LIMIT 1`
-          )
-          .then((r) => (r.rows[0] ? {
-            id: String(r.rows[0].id),
-            name: String(r.rows[0].name),
-            category: r.rows[0].category ? String(r.rows[0].category) : null,
-            description: r.rows[0].description ? String(r.rows[0].description) : null,
-            logo_url: r.rows[0].logo_url ? String(r.rows[0].logo_url) : null,
-            purchase_url: r.rows[0].purchase_url ? String(r.rows[0].purchase_url) : null,
-            in_stock: Boolean(r.rows[0].in_stock),
-          } : null))
-          .catch(() => null)
+  const topProduct =
+    activeTheme === "prime" && !useDraft && publicProducts.length > 0
+      ? [...publicProducts].sort((a, b) => (b.orders_count || 0) - (a.orders_count || 0))[0]
+      : null;
+  const bestSellerProduct = topProduct
+    ? {
+        id: String(topProduct.id),
+        name: topProduct.name,
+        category: topProduct.category,
+        description: topProduct.description,
+        logo_url: topProduct.logo_url,
+        purchase_url: topProduct.purchase_url,
+        in_stock: topProduct.in_stock,
+      }
       : null;
 
   return (
@@ -339,7 +330,7 @@ export default async function HomePage({
                   Sign up to redeem →
                 </Link>
               </div>
-              <MarketplacePreviewWidget />
+              <MarketplacePreviewWidget initialProducts={publicProducts} />
             </section>
 
             {/* Frequently Asked Questions */}

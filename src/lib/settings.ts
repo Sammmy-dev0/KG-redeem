@@ -1,4 +1,5 @@
 import { pool } from "./db";
+import { cachedQuery, invalidateCacheTags, requestMemo } from "./cache";
 import { normalizeSiteTheme, type SiteTheme } from "./theme";
 
 export type { SiteTheme };
@@ -52,21 +53,38 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   theme: "classic",
 };
 
-export async function getSiteSettings(): Promise<SiteSettings> {
+export async function invalidateSiteSettingsCache(): Promise<void> {
+  await invalidateCacheTags("site-settings");
+}
+
+async function fetchSiteSettingsUncached(): Promise<SiteSettings> {
+  const selectSql = `SELECT site_name, logo_url, description, banner_text, bg_color, secondary_color, card_color, accent_color,
+                            support_email, terms_text, privacy_text, maintenance_mode, theme
+                       FROM site_settings WHERE id = 1`;
   try {
-    await ensureSiteThemeColumn();
-    const { rows } = await pool.query(
-      `SELECT site_name, logo_url, description, banner_text, bg_color, secondary_color, card_color, accent_color,
-              support_email, terms_text, privacy_text, maintenance_mode, theme
-         FROM site_settings WHERE id = 1`
-    );
+    const { rows } = await pool.query(selectSql);
     const row = rows[0];
     if (!row) return DEFAULT_SETTINGS;
     return {
       ...row,
       theme: normalizeSiteTheme(row.theme),
     };
-  } catch {
+  } catch (err: unknown) {
+    // Only run schema migration lazily if theme column does not exist yet (42703)
+    if ((err as { code?: string })?.code === "42703") {
+      try {
+        await ensureSiteThemeColumn();
+        const { rows } = await pool.query(selectSql);
+        const row = rows[0];
+        if (row) return { ...row, theme: normalizeSiteTheme(row.theme) };
+      } catch {
+        // ignore fallback failure
+      }
+    }
     return DEFAULT_SETTINGS;
   }
 }
+
+export const getSiteSettings = requestMemo(async (): Promise<SiteSettings> => {
+  return cachedQuery("site-settings-v1", ["site-settings"], 60, fetchSiteSettingsUncached);
+});

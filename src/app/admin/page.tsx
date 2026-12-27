@@ -6,8 +6,7 @@ import AdminApp from "@/components/AdminApp";
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
-  const admin = await getAdmin();
+  const [admin, s] = await Promise.all([getAdmin(), getSiteSettings()]);
   if (!admin) redirect("/admin/login");
-  const s = await getSiteSettings();
   return <AdminApp email={admin.email} role={admin.role} siteName={s.site_name} initialTheme={s.theme} />;
 }

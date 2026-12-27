@@ -73,7 +73,9 @@ export default function Shell({
   useEffect(() => {
     load();
     refreshSession();
-    const t = setInterval(load, 15000);
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, 60_000);
     const onFocus = () => {
       load();
       refreshSession();

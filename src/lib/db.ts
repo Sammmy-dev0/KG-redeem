@@ -7,11 +7,11 @@ export const pool =
   globalForPg.pgPool ??
   new Pool({
     connectionString: process.env.DATABASE_URL_POOLED ?? process.env.POSTGRES_URL ?? process.env.DATABASE_URL,
-    max: 20,
+    max: 10,
+    idleTimeoutMillis: 20_000,
+    connectionTimeoutMillis: 10_000,
   });
 
 attachDatabasePool(pool);
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPg.pgPool = pool;
-}
+globalForPg.pgPool = pool;
