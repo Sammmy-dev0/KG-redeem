@@ -159,30 +159,32 @@ export function buildDiscordGiveawayPayload(args: {
   const { giveaway: gw, entryCount, origin } = args;
   const baseOrigin = origin.replace(/\/$/, "");
   const banner = resolveDiscordImageUrl(gw.banner_url, baseOrigin);
+  const avatarUrl = resolveDiscordImageUrl("/images/kg-discord-avatar.jpg", baseOrigin);
   const prizeName = getPrizeLabel(gw);
   const endsUnix = Math.floor(new Date(gw.ends_at).getTime() / 1000);
   const isEnded = gw.status !== "active";
 
   const reqParts: string[] = [];
   if (gw.require_discord_member) reqParts.push("Server Member");
-  if (gw.required_role_id) reqParts.push(`<@&${gw.required_role_id}> role`);
+  if (gw.required_role_id) reqParts.push(`<@&${gw.required_role_id}>`);
   if (gw.min_redeems > 0) reqParts.push(`${gw.min_redeems}+ Redeemed Keys`);
   if (gw.bonus_role_id && gw.bonus_multiplier > 1) {
-    reqParts.push(`<@&${gw.bonus_role_id}> (${gw.bonus_multiplier}× bonus)`);
+    reqParts.push(`<@&${gw.bonus_role_id}> (${gw.bonus_multiplier}× luck)`);
   }
 
   const fields: Array<{ name: string; value: string; inline?: boolean }> = [
-    { name: "🎁 Prize", value: prizeName, inline: true },
-    { name: "🏆 Winners", value: `${gw.winner_count}`, inline: true },
+    { name: "💎 Prize", value: `**${prizeName}**`, inline: true },
+    { name: "🏆 Winners", value: `**${gw.winner_count}**`, inline: true },
+    { name: "👥 Entries", value: `**${entryCount}**`, inline: true },
     {
-      name: isEnded ? "⏱️ Ended" : "⏱️ Ends",
-      value: `<t:${endsUnix}:R> (<t:${endsUnix}:t>)`,
-      inline: true,
+      name: isEnded ? "🏁 Ended" : "⏳ Time Remaining",
+      value: `<t:${endsUnix}:R> • <t:${endsUnix}:f>`,
+      inline: false,
     },
   ];
 
   if (reqParts.length > 0) {
-    fields.push({ name: "🛡️ Requirements & Perks", value: reqParts.join(" · "), inline: false });
+    fields.push({ name: "🛡️ Eligibility & Perks", value: reqParts.join(" · "), inline: false });
   }
 
   if (isEnded && args.winners) {
@@ -190,19 +192,32 @@ export function buildDiscordGiveawayPayload(args: {
       args.winners.length > 0
         ? args.winners
             .map((w) => (w.discord_id ? `<@${w.discord_id}>` : `**${w.display_name}**`))
-            .join(", ")
+            .join(" · ")
         : "No eligible entrants";
-    fields.push({ name: "🎉 Selected Winners", value: winText.slice(0, 1024), inline: false });
+    fields.push({ name: "🎊 Selected Winners", value: winText.slice(0, 1024), inline: false });
   }
+
+  const customDesc = gw.description?.trim();
+  const embedDescription = isEnded
+    ? customDesc || "> This giveaway has concluded. Winners have been notified and prizes delivered automatically!"
+    : customDesc
+    ? `${customDesc}\n\n> Click **Enter Giveaway** below to join — prizes deliver automatically when the timer ends.`
+    : [
+        "Click **Enter Giveaway** below to lock in your spot.",
+        "> • **Automatic Delivery:** Redeem keys & alerts are sent immediately on win.",
+        "> • **Fair Draw:** Winners are picked randomly when the timer ends.",
+      ].join("\n");
 
   const actionComponents: unknown[] = [
     {
       type: 2,
-      style: isEnded ? 2 : 1,
+      style: isEnded ? 2 : 3,
       custom_id: `kg_gw:enter:${gw.id}`,
       label: isEnded
-        ? `${gw.status === "cancelled" ? "Cancelled" : "Giveaway Ended"} (${entryCount})`
-        : `Enter Giveaway (${entryCount})`,
+        ? gw.status === "cancelled"
+          ? "Giveaway Cancelled"
+          : "Giveaway Ended"
+        : "Enter Giveaway",
       emoji: { name: "🎉" },
       disabled: isEnded,
     },
@@ -221,16 +236,22 @@ export function buildDiscordGiveawayPayload(args: {
   return {
     embeds: [
       {
-        title: `${isEnded ? "🏆" : "🎉"} ${gw.title}`.slice(0, 256),
-        description:
-          gw.description?.trim() ||
-          (isEnded
-            ? "This giveaway has ended. Thank you to everyone who entered!"
-            : "Click **Enter Giveaway** below for your chance to win! Prizes are delivered automatically when the timer ends."),
+        author: {
+          name: isEnded ? "KG KEYS • GIVEAWAY ENDED" : "KG KEYS • LIVE GIVEAWAY",
+          ...(avatarUrl ? { icon_url: avatarUrl } : {}),
+        },
+        title: `${isEnded ? "🏆" : "🎁"} ${gw.title}`.slice(0, 256),
+        description: embedDescription,
         color: hexToDiscordColor(isEnded ? "#facc15" : gw.accent_color || "#38e58c"),
         fields,
+        ...(!banner && avatarUrl ? { thumbnail: { url: avatarUrl } } : {}),
         ...(banner ? { image: { url: banner } } : {}),
-        footer: { text: `KG Keys Giveaways · ${entryCount} total entries` },
+        footer: {
+          text: isEnded
+            ? "KG Keys • Giveaway Concluded"
+            : "KG Keys • Instant Auto-Delivery",
+          ...(avatarUrl ? { icon_url: avatarUrl } : {}),
+        },
         timestamp: new Date().toISOString(),
       },
     ],

@@ -666,9 +666,12 @@ describe("giveaway helpers", async () => {
     });
     expect(activeMsg.components[0].components[0]).toMatchObject({
       custom_id: "kg_gw:enter:44444444-4444-4444-4444-444444444444",
-      label: "Enter Giveaway (42)",
+      label: "Enter Giveaway",
       disabled: false,
     });
+    expect(activeMsg.embeds[0].fields).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "👥 Entries", value: "**42**" })])
+    );
     expect(activeMsg.components[0].components[1]).toMatchObject({
       style: 5,
       url: "https://kg-redeem.vercel.app/dashboard/giveaways",
@@ -682,7 +685,7 @@ describe("giveaway helpers", async () => {
     });
     expect(endedMsg.components[0].components[0]).toMatchObject({
       disabled: true,
-      label: "Giveaway Ended (42)",
+      label: "Giveaway Ended",
     });
   });
 });
