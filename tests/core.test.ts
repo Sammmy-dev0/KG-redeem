@@ -693,12 +693,15 @@ describe("site themes", async () => {
   it("normalizes unknown theme values safely to classic", () => {
     expect(normalizeSiteTheme("aura")).toBe("aura");
     expect(normalizeSiteTheme("ONYX")).toBe("onyx");
+    expect(normalizeSiteTheme("sellearn")).toBe("sellearn");
+    expect(normalizeSiteTheme("HALFTONE")).toBe("halftone");
+    expect(normalizeSiteTheme(" prime ")).toBe("prime");
     expect(normalizeSiteTheme(" classic ")).toBe("classic");
     expect(normalizeSiteTheme("neon-rainbow")).toBe("classic");
     expect(normalizeSiteTheme(null)).toBe("classic");
   });
 
-  it("resolves preset palettes for aura and onyx while preserving classic colors", () => {
+  it("resolves preset palettes for all themes while preserving classic colors", () => {
     const base = {
       bg_color: "#071B10",
       secondary_color: "#102719",
@@ -713,6 +716,18 @@ describe("site themes", async () => {
     expect(resolveThemeColors({ ...base, theme: "onyx" }).accent_color).toBe("#ededed");
     expect(resolveThemeColors({ ...base, theme: "onyx" }).bg_color).toBe("#070709");
     expect(resolveThemeColors({ ...base, theme: "onyx" }).link_color).toBe("#60a5fa");
+
+    expect(resolveThemeColors({ ...base, theme: "sellearn" }).accent_color).toBe("#a78bfa");
+    expect(resolveThemeColors({ ...base, theme: "sellearn" }).bg_color).toBe("#07050c");
+    expect(resolveThemeColors({ ...base, theme: "sellearn" }).link_color).toBe("#c4b5fd");
+
+    expect(resolveThemeColors({ ...base, theme: "halftone" }).accent_color).toBe("#fbbf24");
+    expect(resolveThemeColors({ ...base, theme: "halftone" }).bg_color).toBe("#09090b");
+    expect(resolveThemeColors({ ...base, theme: "halftone" }).link_color).toBe("#fcd34d");
+
+    expect(resolveThemeColors({ ...base, theme: "prime" }).accent_color).toBe("#38bdf8");
+    expect(resolveThemeColors({ ...base, theme: "prime" }).bg_color).toBe("#050b1a");
+    expect(resolveThemeColors({ ...base, theme: "prime" }).link_color).toBe("#7dd3fc");
 
     expect(resolveThemeColors({ ...base, theme: "classic" })).toEqual({
       ...base,

@@ -41,9 +41,9 @@ export default function MarketplacePreviewWidget() {
           <div aria-hidden="true" className="frutiger-layer frutiger-bottom-glow" />
           <div className="flex items-center gap-3">
             {p.logo_url ? (
-              <img src={p.logo_url} alt="" className="h-11 w-11 rounded-xl object-cover" />
+              <img src={p.logo_url} alt="" className="halftone-develop-img h-11 w-11 rounded-xl object-cover" />
             ) : (
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-lg font-bold text-white">
+              <div className="halftone-develop-img flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-lg font-bold text-white">
                 {p.name[0]}
               </div>
             )}

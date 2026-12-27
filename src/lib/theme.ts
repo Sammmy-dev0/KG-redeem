@@ -1,4 +1,13 @@
-export type SiteTheme = "classic" | "aura" | "onyx";
+export type SiteTheme = "classic" | "aura" | "onyx" | "sellearn" | "halftone" | "prime";
+
+export const SITE_THEME_IDS: readonly SiteTheme[] = [
+  "classic",
+  "aura",
+  "onyx",
+  "sellearn",
+  "halftone",
+  "prime",
+] as const;
 
 export const THEME_PRESETS: Record<
   SiteTheme,
@@ -52,11 +61,62 @@ export const THEME_PRESETS: Record<
       link_color: "#60a5fa",
     },
   },
+  sellearn: {
+    id: "sellearn",
+    label: "Sellearn",
+    hexLabel: "#8b5cf6",
+    swatch: "#8b5cf6",
+    description: "Violet dot fibres, elegant editorial serif headings, and sleek pill buttons.",
+    colors: {
+      bg_color: "#07050c",
+      secondary_color: "#110c1e",
+      card_color: "#18112b",
+      accent_color: "#a78bfa",
+      link_color: "#c4b5fd",
+    },
+  },
+  halftone: {
+    id: "halftone",
+    label: "Halftone",
+    hexLabel: "#f59e0b",
+    swatch: "#f59e0b",
+    description: "Living print: cursor-reactive halftone dot sphere, LED dot ticker & developing photos.",
+    colors: {
+      bg_color: "#09090b",
+      secondary_color: "#121215",
+      card_color: "#18181c",
+      accent_color: "#fbbf24",
+      link_color: "#fcd34d",
+    },
+  },
+  prime: {
+    id: "prime",
+    label: "Prime",
+    hexLabel: "#38bdf8",
+    swatch: "#38bdf8",
+    description: "Premium night blue: crisp type, best-seller hero showcase & illustrated sections.",
+    colors: {
+      bg_color: "#050b1a",
+      secondary_color: "#0a1530",
+      card_color: "#0f2045",
+      accent_color: "#38bdf8",
+      link_color: "#7dd3fc",
+    },
+  },
 };
 
 export function normalizeSiteTheme(raw: unknown): SiteTheme {
   const val = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-  if (val === "aura" || val === "onyx" || val === "classic") return val;
+  if (
+    val === "aura" ||
+    val === "onyx" ||
+    val === "sellearn" ||
+    val === "halftone" ||
+    val === "prime" ||
+    val === "classic"
+  ) {
+    return val;
+  }
   return "classic";
 }
 

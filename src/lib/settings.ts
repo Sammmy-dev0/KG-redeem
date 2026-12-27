@@ -26,6 +26,10 @@ export async function ensureSiteThemeColumn(): Promise<void> {
   if (themeColumnEnsured) return;
   try {
     await pool.query(`ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS theme text NOT NULL DEFAULT 'classic'`);
+    await pool.query(`ALTER TABLE site_settings DROP CONSTRAINT IF EXISTS site_settings_theme_check`);
+    await pool.query(
+      `ALTER TABLE site_settings ADD CONSTRAINT site_settings_theme_check CHECK (theme IN ('classic','aura','onyx','sellearn','halftone','prime'))`
+    );
     themeColumnEnsured = true;
   } catch {
     // Table may not exist yet in cold unit tests

@@ -1172,7 +1172,7 @@ function SettingsAndLogs({
                 <span className="text-[11px] uppercase tracking-wider text-[#6b7280]">Active: {activeTheme}</span>
               </div>
               <div className="grid gap-2.5 sm:grid-cols-3">
-                {(["aura", "onyx", "classic"] as SiteTheme[]).map((tid) => {
+                {(["aura", "onyx", "sellearn", "halftone", "prime", "classic"] as SiteTheme[]).map((tid) => {
                   const preset = THEME_PRESETS[tid];
                   const selected = activeTheme === tid;
                   return (
@@ -1196,7 +1196,9 @@ function SettingsAndLogs({
                             className="inline-block h-3 w-3 rounded-full border border-black/15"
                             style={{
                               backgroundColor: preset.swatch,
-                              boxShadow: tid === "aura" ? `0 0 10px ${preset.swatch}` : undefined,
+                              boxShadow: ["aura", "sellearn", "prime"].includes(tid)
+                                ? `0 0 10px ${preset.swatch}`
+                                : undefined,
                             }}
                           />
                           {preset.label}
@@ -1346,7 +1348,14 @@ export default function AdminApp({
     (next: SiteTheme) => {
       if (typeof document === "undefined") return;
       const root = document.documentElement;
-      root.classList.remove("site-theme-classic", "site-theme-aura", "site-theme-onyx");
+      root.classList.remove(
+        "site-theme-classic",
+        "site-theme-aura",
+        "site-theme-onyx",
+        "site-theme-sellearn",
+        "site-theme-halftone",
+        "site-theme-prime"
+      );
       root.classList.add(`site-theme-${next}`);
       root.setAttribute("data-site-theme", next);
       const colors = resolveThemeColors({
@@ -1397,7 +1406,7 @@ export default function AdminApp({
         {themeBusy ? <span>Saving…</span> : themeNote ? <span className="text-emerald-300">Live</span> : null}
       </div>
       <div className="grid grid-cols-3 gap-1.5">
-        {(["aura", "onyx", "classic"] as SiteTheme[]).map((tid) => {
+        {(["aura", "onyx", "sellearn", "halftone", "prime", "classic"] as SiteTheme[]).map((tid) => {
           const preset = THEME_PRESETS[tid];
           const active = siteTheme === tid;
           return (
@@ -1407,7 +1416,7 @@ export default function AdminApp({
               disabled={themeBusy}
               onClick={() => handleSelectTheme(tid)}
               title={`${preset.label} (${preset.hexLabel}) — ${preset.description}`}
-              className={`flex items-center justify-center gap-1.5 rounded-[8px] border px-2 py-1.5 text-[11px] font-semibold transition ${
+              className={`flex items-center justify-center gap-1.5 rounded-[8px] border px-1.5 py-1.5 text-[10.5px] font-semibold transition ${
                 active
                   ? "border-white/50 bg-white/15 text-white shadow-sm"
                   : "border-white/10 bg-transparent text-[#a1a1aa] hover:border-white/25 hover:text-white"
@@ -1417,10 +1426,10 @@ export default function AdminApp({
                 className="h-2 w-2 shrink-0 rounded-full"
                 style={{
                   backgroundColor: preset.swatch,
-                  boxShadow: tid === "aura" ? `0 0 8px ${preset.swatch}` : undefined,
+                  boxShadow: ["aura", "sellearn", "prime"].includes(tid) ? `0 0 8px ${preset.swatch}` : undefined,
                 }}
               />
-              <span>{preset.label}</span>
+              <span className="truncate">{preset.label}</span>
             </button>
           );
         })}

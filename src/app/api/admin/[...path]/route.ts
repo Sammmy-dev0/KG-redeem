@@ -1492,7 +1492,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
     case "POST theme": {
       if (admin.role !== "owner") return J({ error: "Owner role required to switch site theme" }, 403);
       await ensureSiteThemeColumn();
-      const d = z.object({ theme: z.enum(["classic", "aura", "onyx"]) }).parse(body);
+      const d = z.object({ theme: z.enum(["classic", "aura", "onyx", "sellearn", "halftone", "prime"]) }).parse(body);
       await pool.query(`UPDATE site_settings SET theme = $1, updated_at = now() WHERE id = 1`, [d.theme]);
       await audit(admin.id, "theme.update", { theme: d.theme }, clientIp(req));
       return J({ ok: true, theme: d.theme });
@@ -1518,7 +1518,7 @@ async function route(method: string, path: string, req: Request, body: Record<st
           terms_text: z.string().max(10000),
           privacy_text: z.string().max(10000),
           maintenance_mode: z.boolean(),
-          theme: z.enum(["classic", "aura", "onyx"]).optional(),
+          theme: z.enum(["classic", "aura", "onyx", "sellearn", "halftone", "prime"]).optional(),
         })
         .parse(body);
       const nextTheme = d.theme ? normalizeSiteTheme(d.theme) : undefined;

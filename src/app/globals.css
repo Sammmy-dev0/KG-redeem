@@ -877,3 +877,880 @@ html.site-theme-onyx .kg-admin-main .bg-red-100 {
   color: #fca5a5;
   border-color: rgba(239, 68, 68, 0.35);
 }
+
+/* ==========================================================================
+   BACKDROP LAYERS (Sellearn / Halftone / Prime)
+   ========================================================================== */
+.sellearn-fibre-layer,
+.halftone-backdrop-layer,
+.prime-backdrop-layer {
+  display: none;
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+
+@keyframes halftoneLedScroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes halftoneDevelopFade {
+  0% {
+    filter: grayscale(1) sepia(0.35) contrast(1.25) brightness(0.75);
+    transform: scale(0.97);
+  }
+  100% {
+    filter: grayscale(0) sepia(0) contrast(1) brightness(1);
+    transform: scale(1);
+  }
+}
+
+/* ==========================================================================
+   DISTINCT COOL NAVBARS FOR EVERY THEME
+   ========================================================================== */
+
+/* 1. CLASSIC NAVBAR: Sleek Floating Vault Bar */
+html.site-theme-classic .kg-landing-header {
+  margin-top: 0.75rem;
+  border-radius: 18px;
+  border: 1px solid rgba(101, 217, 154, 0.22);
+  background: rgba(11, 24, 16, 0.72);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.35);
+  padding-top: 0.85rem;
+  padding-bottom: 0.85rem;
+}
+
+html.site-theme-classic .kg-landing-header .kg-brand-dot {
+  display: inline-block;
+  box-shadow: 0 0 10px var(--vault-accent);
+}
+
+html.site-theme-classic .kg-landing-header .kg-nav-cta {
+  background: var(--vault-accent);
+  color: #06180e;
+}
+
+/* 2. AURA NAVBAR: Rose Glass Capsule */
+html.site-theme-aura .kg-landing-header {
+  margin-top: 0.9rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(244, 114, 182, 0.28);
+  background: rgba(18, 10, 22, 0.68);
+  backdrop-filter: blur(22px);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55), 0 0 28px rgba(244, 114, 182, 0.14);
+  padding: 0.75rem 1.5rem;
+}
+
+html.site-theme-aura .kg-landing-header .kg-brand-dot {
+  display: inline-block;
+  background: #f472b6;
+  box-shadow: 0 0 12px #f472b6;
+}
+
+/* 3. ONYX NAVBAR: Architectural Precision Hairline Bar */
+html.site-theme-onyx .kg-landing-header {
+  max-width: 100%;
+  border-bottom: 1px solid #232329;
+  background: rgba(9, 9, 12, 0.92);
+  backdrop-filter: blur(12px);
+  padding: 0.95rem 2rem;
+}
+
+html.site-theme-onyx .kg-landing-header .kg-landing-brand {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 0.95rem;
+}
+
+html.site-theme-onyx .kg-landing-header .kg-nav-link,
+html.site-theme-onyx .kg-landing-header .kg-nav-login {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8rem;
+  border-radius: 6px;
+}
+
+html.site-theme-onyx .kg-landing-header .kg-nav-cta {
+  border-radius: 6px;
+  background: #ededed;
+  color: #070709;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* 4. SELLEARN NAVBAR: Violet Editorial Pill Navbar */
+html.site-theme-sellearn .kg-landing-header {
+  margin-top: 0.95rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(139, 92, 246, 0.34);
+  background: linear-gradient(90deg, rgba(19, 13, 34, 0.84), rgba(14, 10, 26, 0.84));
+  backdrop-filter: blur(22px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 30px rgba(139, 92, 246, 0.16);
+  padding: 0.72rem 1.5rem;
+}
+
+html.site-theme-sellearn .kg-landing-header .kg-landing-brand {
+  font-family: var(--font-serif-editorial), Georgia, serif;
+  font-size: 1.55rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  color: #f5f3ff;
+}
+
+html.site-theme-sellearn .kg-landing-header .kg-brand-dot {
+  display: inline-block;
+  background: #a78bfa;
+  box-shadow: 0 0 10px #8b5cf6;
+}
+
+html.site-theme-sellearn .kg-landing-header .kg-nav-link,
+html.site-theme-sellearn .kg-landing-header .kg-nav-login {
+  border-radius: 9999px;
+  border: 1px solid transparent;
+}
+
+html.site-theme-sellearn .kg-landing-header .kg-nav-login:hover {
+  border-color: rgba(167, 139, 250, 0.35);
+  background: rgba(139, 92, 246, 0.14);
+}
+
+html.site-theme-sellearn .kg-landing-header .kg-nav-cta {
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #a78bfa, #7c3aed);
+  color: #ffffff;
+  box-shadow: 0 0 24px rgba(139, 92, 246, 0.4);
+}
+
+html.site-theme-sellearn .kg-landing-header .kg-nav-cta:hover {
+  filter: brightness(1.1);
+}
+
+/* 5. HALFTONE NAVBAR: Print Masthead + LED Dot Ticker */
+html.site-theme-halftone .kg-landing-header {
+  max-width: 100%;
+  border-bottom: 1px solid rgba(245, 158, 11, 0.25);
+  background: rgba(10, 10, 13, 0.94);
+  background-image: radial-gradient(rgba(251, 191, 36, 0.08) 1px, transparent 1px);
+  background-size: 8px 8px;
+  padding: 0.9rem 2rem;
+}
+
+html.site-theme-halftone .kg-landing-header .kg-landing-brand {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #fef3c7;
+}
+
+html.site-theme-halftone .kg-landing-header .kg-brand-dot {
+  display: inline-block;
+  background: #fbbf24;
+  box-shadow: 0 0 10px #f59e0b;
+}
+
+html.site-theme-halftone .kg-landing-header .kg-nav-link,
+html.site-theme-halftone .kg-landing-header .kg-nav-login {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #e4e4e7;
+}
+
+html.site-theme-halftone .kg-landing-header .kg-nav-cta {
+  border-radius: 6px;
+  background: #fbbf24;
+  color: #09090b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.35);
+}
+
+html.site-theme-halftone .halftone-led-track {
+  width: max-content;
+  animation: halftoneLedScroll 28s linear infinite;
+}
+
+html.site-theme-halftone .halftone-develop-img {
+  animation: halftoneDevelopFade 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transition: filter 0.35s ease, transform 0.35s ease;
+}
+
+html.site-theme-halftone .frutiger-box:hover .halftone-develop-img {
+  filter: contrast(1.06) saturate(1.12);
+  transform: scale(1.03);
+}
+
+/* 6. PRIME NAVBAR: Night-Blue Flagship Deck */
+html.site-theme-prime .kg-landing-header {
+  margin-top: 0.85rem;
+  border-radius: 16px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(7, 17, 40, 0.84);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 16px 40px rgba(2, 8, 24, 0.7), inset 0 1px 0 rgba(125, 211, 252, 0.14);
+  padding: 0.8rem 1.45rem;
+}
+
+html.site-theme-prime .kg-landing-header .kg-brand-dot {
+  display: inline-block;
+  background: #38bdf8;
+  box-shadow: 0 0 12px #38bdf8;
+}
+
+html.site-theme-prime .kg-landing-header .kg-landing-brand {
+  color: #f0f9ff;
+}
+
+html.site-theme-prime .kg-landing-header .kg-nav-link,
+html.site-theme-prime .kg-landing-header .kg-nav-login {
+  color: #bae6fd;
+  border-radius: 10px;
+}
+
+html.site-theme-prime .kg-landing-header .kg-nav-link:hover,
+html.site-theme-prime .kg-landing-header .kg-nav-login:hover {
+  background: rgba(56, 189, 248, 0.14);
+  color: #ffffff;
+}
+
+html.site-theme-prime .kg-landing-header .kg-nav-cta {
+  border-radius: 10px;
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  color: #ffffff;
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.35);
+}
+
+/* ==========================================================================
+   THEME 4: SELLEARN (#8b5cf6) — Violet dot fibres, serif & pill buttons
+   ========================================================================== */
+html.site-theme-sellearn {
+  color-scheme: dark;
+}
+
+html.site-theme-sellearn body {
+  background-color: #07050c;
+  color: #f5f3ff;
+}
+
+html.site-theme-sellearn .sellearn-fibre-layer {
+  display: block;
+}
+
+html.site-theme-sellearn .sellearn-dot-mesh {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(167, 139, 250, 0.17) 1px, transparent 1px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 35%, #000 35%, transparent 100%);
+}
+
+html.site-theme-sellearn .sellearn-fibre {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(110px);
+}
+
+html.site-theme-sellearn .sellearn-fibre-1 {
+  width: 620px;
+  height: 520px;
+  top: -160px;
+  right: 4%;
+  background: radial-gradient(circle, rgba(139, 92, 246, 0.34), transparent 70%);
+  animation: auraDrift 16s ease-in-out infinite alternate;
+}
+
+html.site-theme-sellearn .sellearn-fibre-2 {
+  width: 500px;
+  height: 460px;
+  bottom: -140px;
+  left: 10%;
+  background: radial-gradient(circle, rgba(192, 132, 252, 0.2), transparent 72%);
+  animation: auraDrift 20s ease-in-out infinite alternate-reverse;
+}
+
+html.site-theme-sellearn .kg-landing-root {
+  background-color: transparent;
+  color: #f5f3ff;
+}
+
+html.site-theme-sellearn .kg-landing-root h1,
+html.site-theme-sellearn .kg-landing-root h2 {
+  font-family: var(--font-serif-editorial), Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -0.015em;
+}
+
+html.site-theme-sellearn .kg-landing-root h1 {
+  font-size: clamp(3rem, 6vw, 4.9rem);
+  line-height: 0.98;
+}
+
+html.site-theme-sellearn .kg-landing-root .hero-vignette {
+  background:
+    radial-gradient(ellipse 75% 75% at 22% 46%, rgba(7, 5, 12, 0.92) 24%, rgba(7, 5, 12, 0.6) 56%, rgba(139, 92, 246, 0.1) 88%),
+    linear-gradient(180deg, rgba(7, 5, 12, 0.94) 0%, transparent 18%, transparent 78%, rgba(7, 5, 12, 0.94) 100%);
+}
+
+html.site-theme-sellearn .kg-landing-root .frutiger-box,
+html.site-theme-sellearn #faq > div > div {
+  background: rgba(20, 14, 34, 0.72);
+  backdrop-filter: blur(20px);
+  border-color: rgba(167, 139, 250, 0.26);
+  border-radius: 28px;
+}
+
+html.site-theme-sellearn .kg-landing-root .text-emerald-400,
+html.site-theme-sellearn .kg-landing-root .text-emerald-300 {
+  color: #c4b5fd;
+}
+
+html.site-theme-sellearn .kg-landing-root .bg-emerald-500\/10,
+html.site-theme-sellearn .kg-landing-root .bg-emerald-500\/15 {
+  background-color: rgba(139, 92, 246, 0.16);
+}
+
+html.site-theme-sellearn .kg-landing-root .border-emerald-400\/25,
+html.site-theme-sellearn .kg-landing-root .border-emerald-400\/30,
+html.site-theme-sellearn .kg-landing-root .border-emerald-400\/35 {
+  border-color: rgba(167, 139, 250, 0.38);
+}
+
+html.site-theme-sellearn .kg-landing-root a.bg-white,
+html.site-theme-sellearn .kg-landing-root .kg-hero-cta {
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #a78bfa, #7c3aed);
+  color: #ffffff;
+  box-shadow: 0 0 28px rgba(139, 92, 246, 0.4);
+}
+
+html.site-theme-sellearn .kg-landing-root a.bg-white:hover,
+html.site-theme-sellearn .kg-landing-root .kg-hero-cta:hover {
+  filter: brightness(1.08);
+}
+
+html.site-theme-sellearn .kg-dashboard-shell {
+  background: transparent;
+}
+
+html.site-theme-sellearn .kg-dashboard-sidebar,
+html.site-theme-sellearn .kg-dashboard-header {
+  background: rgba(14, 10, 24, 0.78);
+  backdrop-filter: blur(20px);
+  border-color: rgba(139, 92, 246, 0.24);
+}
+
+html.site-theme-sellearn .kg-dashboard-sidebar a.bg-\[var\(--vault-accent\)\] {
+  border-radius: 9999px;
+}
+
+html.site-theme-sellearn .kg-dashboard-shell [class*="from-[var(--vault-card)]"] {
+  background: rgba(20, 14, 34, 0.7);
+  backdrop-filter: blur(22px);
+  border-color: rgba(167, 139, 250, 0.24);
+  border-radius: 26px;
+}
+
+html.site-theme-sellearn .kg-auth-shell {
+  background: transparent;
+  color: #f5f3ff;
+}
+
+html.site-theme-sellearn .kg-auth-card {
+  background: rgba(18, 12, 30, 0.78);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(167, 139, 250, 0.28);
+  border-radius: 28px;
+  color: #f5f3ff;
+}
+
+html.site-theme-sellearn .kg-auth-card .text-\[\#151717\],
+html.site-theme-sellearn .kg-auth-card h1 {
+  color: #f5f3ff;
+  font-family: var(--font-serif-editorial), Georgia, serif;
+}
+
+html.site-theme-sellearn .kg-auth-card .text-\[\#6b7280\] {
+  color: #c4b5fd;
+}
+
+html.site-theme-sellearn .kg-auth-card .text-\[\#2d79f3\] {
+  color: #a78bfa;
+}
+
+html.site-theme-sellearn .kg-auth-card .kg-auth-input-wrap {
+  background: rgba(7, 5, 12, 0.75);
+  border-color: rgba(167, 139, 250, 0.28);
+  border-radius: 9999px;
+  color: #f5f3ff;
+}
+
+html.site-theme-sellearn .kg-auth-card .kg-auth-input {
+  color: #ffffff;
+}
+
+html.site-theme-sellearn .kg-auth-card button.bg-\[\#151717\] {
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #a78bfa, #7c3aed);
+  color: #ffffff;
+}
+
+html.site-theme-sellearn .kg-auth-card .bg-\[\#f4f5f7\],
+html.site-theme-sellearn .kg-auth-card .bg-\[\#f8f9fa\],
+html.site-theme-sellearn .kg-auth-card a.bg-white,
+html.site-theme-sellearn .kg-auth-card button.bg-white {
+  background: rgba(139, 92, 246, 0.12);
+  border-color: rgba(167, 139, 250, 0.26);
+  border-radius: 9999px;
+  color: #f5f3ff;
+}
+
+/* ==========================================================================
+   THEME 5: HALFTONE (#f59e0b) — Living print, cursor dots, LED & develop img
+   ========================================================================== */
+html.site-theme-halftone {
+  color-scheme: dark;
+}
+
+html.site-theme-halftone body {
+  background-color: #09090b;
+  color: #fafafa;
+}
+
+html.site-theme-halftone .halftone-backdrop-layer {
+  display: block;
+}
+
+html.site-theme-halftone .halftone-paper-grid {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(251, 191, 36, 0.11) 1.1px, transparent 1.1px);
+  background-size: 16px 16px;
+}
+
+html.site-theme-halftone .halftone-warm-glow {
+  position: absolute;
+  width: 560px;
+  height: 560px;
+  top: -150px;
+  left: 25%;
+  border-radius: 9999px;
+  filter: blur(130px);
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.18), transparent 70%);
+}
+
+html.site-theme-halftone .kg-landing-root {
+  background-color: transparent;
+  color: #fafafa;
+}
+
+html.site-theme-halftone .kg-landing-root .frutiger-box,
+html.site-theme-halftone #faq > div > div {
+  background: rgba(18, 18, 22, 0.9);
+  border-color: rgba(251, 191, 36, 0.22);
+  border-radius: 18px;
+}
+
+html.site-theme-halftone .kg-landing-root .text-emerald-400,
+html.site-theme-halftone .kg-landing-root .text-emerald-300 {
+  color: #fbbf24;
+}
+
+html.site-theme-halftone .kg-landing-root .bg-emerald-500\/10,
+html.site-theme-halftone .kg-landing-root .bg-emerald-500\/15 {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+
+html.site-theme-halftone .kg-landing-root .border-emerald-400\/25,
+html.site-theme-halftone .kg-landing-root .border-emerald-400\/30,
+html.site-theme-halftone .kg-landing-root .border-emerald-400\/35 {
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+html.site-theme-halftone .kg-landing-root a.bg-white,
+html.site-theme-halftone .kg-landing-root .kg-hero-cta {
+  background: #fbbf24;
+  color: #09090b;
+  border-radius: 8px;
+  font-weight: 700;
+}
+
+html.site-theme-halftone .kg-dashboard-shell {
+  background: transparent;
+}
+
+html.site-theme-halftone .kg-dashboard-sidebar,
+html.site-theme-halftone .kg-dashboard-header {
+  background: rgba(12, 12, 16, 0.92);
+  border-color: rgba(251, 191, 36, 0.22);
+}
+
+html.site-theme-halftone .kg-dashboard-shell [class*="from-[var(--vault-card)]"] {
+  background: rgba(18, 18, 22, 0.92);
+  border-color: rgba(251, 191, 36, 0.22);
+  border-radius: 16px;
+}
+
+html.site-theme-halftone .kg-auth-shell {
+  background: transparent;
+  color: #fafafa;
+}
+
+html.site-theme-halftone .kg-auth-card {
+  background: rgba(15, 15, 19, 0.92);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  color: #fafafa;
+}
+
+html.site-theme-halftone .kg-auth-card .text-\[\#151717\],
+html.site-theme-halftone .kg-auth-card h1 {
+  color: #fef3c7;
+}
+
+html.site-theme-halftone .kg-auth-card .text-\[\#6b7280\] {
+  color: #a1a1aa;
+}
+
+html.site-theme-halftone .kg-auth-card .text-\[\#2d79f3\] {
+  color: #fbbf24;
+}
+
+html.site-theme-halftone .kg-auth-card .kg-auth-input-wrap {
+  background: #09090b;
+  border-color: rgba(251, 191, 36, 0.25);
+  color: #fafafa;
+}
+
+html.site-theme-halftone .kg-auth-card .kg-auth-input {
+  color: #fafafa;
+}
+
+html.site-theme-halftone .kg-auth-card button.bg-\[\#151717\] {
+  background: #fbbf24;
+  color: #09090b;
+  font-weight: 700;
+}
+
+html.site-theme-halftone .kg-auth-card .bg-\[\#f4f5f7\],
+html.site-theme-halftone .kg-auth-card .bg-\[\#f8f9fa\],
+html.site-theme-halftone .kg-auth-card a.bg-white,
+html.site-theme-halftone .kg-auth-card button.bg-white {
+  background: rgba(251, 191, 36, 0.1);
+  border-color: rgba(251, 191, 36, 0.26);
+  color: #fef3c7;
+}
+
+/* ==========================================================================
+   THEME 6: PRIME (#38bdf8) — Premium night blue, best seller showcase & SVGs
+   ========================================================================== */
+html.site-theme-prime {
+  color-scheme: dark;
+}
+
+html.site-theme-prime body {
+  background-color: #050b1a;
+  color: #f0f9ff;
+}
+
+html.site-theme-prime .prime-backdrop-layer {
+  display: block;
+}
+
+html.site-theme-prime .prime-beam {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(125px);
+}
+
+html.site-theme-prime .prime-beam-1 {
+  width: 680px;
+  height: 520px;
+  top: -180px;
+  right: -60px;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.24), transparent 72%);
+}
+
+html.site-theme-prime .prime-beam-2 {
+  width: 540px;
+  height: 460px;
+  bottom: -150px;
+  left: -40px;
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.22), transparent 72%);
+}
+
+html.site-theme-prime .kg-landing-root {
+  background-color: transparent;
+  color: #f0f9ff;
+}
+
+html.site-theme-prime .kg-landing-root .frutiger-box,
+html.site-theme-prime #faq > div > div {
+  background: linear-gradient(180deg, rgba(12, 26, 58, 0.85), rgba(7, 16, 38, 0.92));
+  border-color: rgba(56, 189, 248, 0.24);
+}
+
+html.site-theme-prime .kg-landing-root .text-emerald-400,
+html.site-theme-prime .kg-landing-root .text-emerald-300 {
+  color: #38bdf8;
+}
+
+html.site-theme-prime .kg-landing-root .bg-emerald-500\/10,
+html.site-theme-prime .kg-landing-root .bg-emerald-500\/15 {
+  background-color: rgba(56, 189, 248, 0.14);
+}
+
+html.site-theme-prime .kg-landing-root .border-emerald-400\/25,
+html.site-theme-prime .kg-landing-root .border-emerald-400\/30,
+html.site-theme-prime .kg-landing-root .border-emerald-400\/35 {
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+html.site-theme-prime .kg-landing-root a.bg-white,
+html.site-theme-prime .kg-landing-root .kg-hero-cta {
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  color: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 0 26px rgba(56, 189, 248, 0.32);
+}
+
+html.site-theme-prime .kg-dashboard-shell {
+  background: transparent;
+}
+
+html.site-theme-prime .kg-dashboard-sidebar,
+html.site-theme-prime .kg-dashboard-header {
+  background: rgba(7, 17, 40, 0.86);
+  backdrop-filter: blur(20px);
+  border-color: rgba(56, 189, 248, 0.22);
+}
+
+html.site-theme-prime .kg-dashboard-shell [class*="from-[var(--vault-card)]"] {
+  background: linear-gradient(180deg, rgba(11, 24, 54, 0.88), rgba(6, 14, 34, 0.94));
+  border-color: rgba(56, 189, 248, 0.22);
+}
+
+html.site-theme-prime .kg-auth-shell {
+  background: transparent;
+  color: #f0f9ff;
+}
+
+html.site-theme-prime .kg-auth-card {
+  background: rgba(8, 19, 44, 0.86);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #f0f9ff;
+}
+
+html.site-theme-prime .kg-auth-card .text-\[\#151717\],
+html.site-theme-prime .kg-auth-card h1 {
+  color: #f0f9ff;
+}
+
+html.site-theme-prime .kg-auth-card .text-\[\#6b7280\] {
+  color: #93c5fd;
+}
+
+html.site-theme-prime .kg-auth-card .text-\[\#2d79f3\] {
+  color: #38bdf8;
+}
+
+html.site-theme-prime .kg-auth-card .kg-auth-input-wrap {
+  background: rgba(5, 11, 26, 0.82);
+  border-color: rgba(56, 189, 248, 0.28);
+  color: #f0f9ff;
+}
+
+html.site-theme-prime .kg-auth-card .kg-auth-input {
+  color: #f0f9ff;
+}
+
+html.site-theme-prime .kg-auth-card button.bg-\[\#151717\] {
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  color: #ffffff;
+}
+
+html.site-theme-prime .kg-auth-card .bg-\[\#f4f5f7\],
+html.site-theme-prime .kg-auth-card .bg-\[\#f8f9fa\],
+html.site-theme-prime .kg-auth-card a.bg-white,
+html.site-theme-prime .kg-auth-card button.bg-white {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.26);
+  color: #e0f2fe;
+}
+
+/* ==========================================================================
+   ADMIN PANEL SUPPORT FOR SELLEARN, HALFTONE & PRIME
+   ========================================================================== */
+html.site-theme-sellearn .kg-admin-shell,
+html.site-theme-halftone .kg-admin-shell,
+html.site-theme-prime .kg-admin-shell {
+  background: transparent;
+  color: #f4f4f5;
+}
+
+html.site-theme-sellearn .kg-admin-sidebar,
+html.site-theme-sellearn .kg-admin-header,
+html.site-theme-sellearn .kg-admin-drawer {
+  background: rgba(14, 10, 26, 0.84);
+  backdrop-filter: blur(20px);
+  border-color: rgba(167, 139, 250, 0.24);
+}
+
+html.site-theme-halftone .kg-admin-sidebar,
+html.site-theme-halftone .kg-admin-header,
+html.site-theme-halftone .kg-admin-drawer {
+  background: rgba(12, 12, 16, 0.94);
+  border-color: rgba(251, 191, 36, 0.24);
+}
+
+html.site-theme-prime .kg-admin-sidebar,
+html.site-theme-prime .kg-admin-header,
+html.site-theme-prime .kg-admin-drawer {
+  background: rgba(7, 17, 40, 0.88);
+  backdrop-filter: blur(20px);
+  border-color: rgba(56, 189, 248, 0.24);
+}
+
+html.site-theme-sellearn .kg-admin-nav-active {
+  background: rgba(139, 92, 246, 0.24);
+  color: #c4b5fd;
+  border: 1px solid rgba(167, 139, 250, 0.42);
+  border-radius: 9999px;
+}
+
+html.site-theme-halftone .kg-admin-nav-active {
+  background: #fbbf24;
+  color: #09090b;
+}
+
+html.site-theme-prime .kg-admin-nav-active {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+html.site-theme-sellearn .kg-admin-main > div,
+html.site-theme-sellearn .kg-admin-main section,
+html.site-theme-sellearn .kg-admin-main form {
+  --kg-panel-bg: rgba(18, 12, 30, 0.78);
+}
+
+html.site-theme-sellearn .kg-admin-main [class*="bg-white"] {
+  background: rgba(19, 13, 32, 0.8);
+  backdrop-filter: blur(18px);
+  border-color: rgba(167, 139, 250, 0.24);
+  color: #f5f3ff;
+}
+
+html.site-theme-halftone .kg-admin-main [class*="bg-white"] {
+  background: rgba(18, 18, 22, 0.94);
+  border-color: rgba(251, 191, 36, 0.24);
+  color: #fafafa;
+}
+
+html.site-theme-prime .kg-admin-main [class*="bg-white"] {
+  background: rgba(8, 19, 44, 0.86);
+  backdrop-filter: blur(18px);
+  border-color: rgba(56, 189, 248, 0.24);
+  color: #f0f9ff;
+}
+
+html.site-theme-sellearn .kg-admin-main [class*="bg-[#f8f9fa]"],
+html.site-theme-sellearn .kg-admin-main [class*="bg-[#f4f5f7]"] {
+  background: rgba(139, 92, 246, 0.1);
+  border-color: rgba(167, 139, 250, 0.2);
+}
+
+html.site-theme-halftone .kg-admin-main [class*="bg-[#f8f9fa]"],
+html.site-theme-halftone .kg-admin-main [class*="bg-[#f4f5f7]"] {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(251, 191, 36, 0.18);
+}
+
+html.site-theme-prime .kg-admin-main [class*="bg-[#f8f9fa]"],
+html.site-theme-prime .kg-admin-main [class*="bg-[#f4f5f7]"] {
+  background: rgba(56, 189, 248, 0.08);
+  border-color: rgba(56, 189, 248, 0.2);
+}
+
+html.site-theme-sellearn .kg-admin-main .text-\[\#151717\],
+html.site-theme-sellearn .kg-admin-main h1,
+html.site-theme-sellearn .kg-admin-main h2,
+html.site-theme-sellearn .kg-admin-main h3,
+html.site-theme-halftone .kg-admin-main .text-\[\#151717\],
+html.site-theme-halftone .kg-admin-main h1,
+html.site-theme-halftone .kg-admin-main h2,
+html.site-theme-halftone .kg-admin-main h3,
+html.site-theme-prime .kg-admin-main .text-\[\#151717\],
+html.site-theme-prime .kg-admin-main h1,
+html.site-theme-prime .kg-admin-main h2,
+html.site-theme-prime .kg-admin-main h3 {
+  color: #f4f4f5;
+}
+
+html.site-theme-sellearn .kg-admin-main .text-\[\#6b7280\],
+html.site-theme-halftone .kg-admin-main .text-\[\#6b7280\],
+html.site-theme-prime .kg-admin-main .text-\[\#6b7280\] {
+  color: #a1a1aa;
+}
+
+html.site-theme-sellearn .kg-admin-main input,
+html.site-theme-sellearn .kg-admin-main select,
+html.site-theme-sellearn .kg-admin-main textarea,
+html.site-theme-halftone .kg-admin-main input,
+html.site-theme-halftone .kg-admin-main select,
+html.site-theme-halftone .kg-admin-main textarea,
+html.site-theme-prime .kg-admin-main input,
+html.site-theme-prime .kg-admin-main select,
+html.site-theme-prime .kg-admin-main textarea {
+  background: rgba(8, 8, 12, 0.72);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f4f4f5;
+}
+
+html.site-theme-sellearn .kg-admin-main button.bg-\[\#151717\],
+html.site-theme-sellearn .kg-admin-main a.bg-\[\#151717\] {
+  background: linear-gradient(135deg, #a78bfa, #7c3aed);
+  color: #ffffff;
+  border-radius: 9999px;
+  font-weight: 600;
+}
+
+html.site-theme-halftone .kg-admin-main button.bg-\[\#151717\],
+html.site-theme-halftone .kg-admin-main a.bg-\[\#151717\] {
+  background: #fbbf24;
+  color: #09090b;
+  font-weight: 700;
+}
+
+html.site-theme-prime .kg-admin-main button.bg-\[\#151717\],
+html.site-theme-prime .kg-admin-main a.bg-\[\#151717\] {
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+html.site-theme-sellearn .kg-admin-main .bg-emerald-50,
+html.site-theme-halftone .kg-admin-main .bg-emerald-50,
+html.site-theme-prime .kg-admin-main .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #6ee7b7;
+}
+
+html.site-theme-sellearn .kg-admin-main .bg-red-50,
+html.site-theme-halftone .kg-admin-main .bg-red-50,
+html.site-theme-prime .kg-admin-main .bg-red-50 {
+  background-color: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+}

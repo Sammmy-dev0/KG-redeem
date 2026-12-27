@@ -1,6 +1,16 @@
 import type { Metadata } from "next";
+import { Instrument_Serif } from "next/font/google";
 import { getSiteSettings, normalizeSiteTheme, resolveThemeColors } from "@/lib/settings";
+import ThemeBackdrop from "@/components/ThemeBackdrop";
 import "./globals.css";
+
+const instrumentSerif = Instrument_Serif({
+  subsets: ["latin"],
+  weight: "400",
+  style: ["normal", "italic"],
+  variable: "--font-serif-editorial",
+  display: "swap",
+});
 
 export const dynamic = "force-dynamic";
 
@@ -25,12 +35,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   } as React.CSSProperties;
 
   return (
-    <html lang="en" style={style} className={`site-theme-${activeTheme}`} data-site-theme={activeTheme}>
+    <html
+      lang="en"
+      style={style}
+      className={`${instrumentSerif.variable} site-theme-${activeTheme}`}
+      data-site-theme={activeTheme}
+    >
       <body className="min-h-screen bg-[var(--vault-bg)] text-[#F5F7F5] antialiased">
-        <div aria-hidden="true" className="aura-ambient-layer">
-          <div className="aura-orb aura-orb-1" />
-          <div className="aura-orb aura-orb-2" />
-        </div>
+        <ThemeBackdrop />
         <div className="relative z-[1]">{children}</div>
       </body>
     </html>
