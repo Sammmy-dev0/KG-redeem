@@ -1015,33 +1015,3 @@ describe("netflix TV /tv2 pairing helper", async () => {
     expect(expiredRes).toMatchObject({ ok: false, reason: "expired_cookie" });
   });
 });
-
-describe("discord auto purge helpers", async () => {
-  const { buildAutoPurgeEmbedPayload, verifyConstantTimeSecret } = await import("@/lib/discordPurge");
-
-  it("builds branded Automatic Purge embed with Next Nuke & Last Nuked relative timestamps", () => {
-    const purgedAt = new Date("2026-12-28T14:00:00.000Z");
-    const lastUnix = Math.floor(purgedAt.getTime() / 1000);
-    const nextUnix = lastUnix + 60 * 60;
-
-    const payload = buildAutoPurgeEmbedPayload({
-      title: "Automatic Purge",
-      description: "Kami Games Keys cleans chatting channels every hour.",
-      accentColor: "#E50914",
-      intervalMinutes: 60,
-      purgedAt,
-      baseOrigin: "https://kg-redeem.vercel.app",
-    });
-
-    expect(payload.embeds[0].title).toBe("Automatic Purge");
-    expect(payload.embeds[0].description).toContain(`Next Nuke:** <t:${nextUnix}:R>`);
-    expect(payload.embeds[0].description).toContain(`Last Nuked:** <t:${lastUnix}:R>`);
-    expect(payload.embeds[0].thumbnail?.url).toBe("https://kg-redeem.vercel.app/images/kg-discord-avatar.jpg");
-  });
-
-  it("verifies cron secrets in constant time", () => {
-    expect(verifyConstantTimeSecret("kg_purge_abc123", "kg_purge_abc123")).toBe(true);
-    expect(verifyConstantTimeSecret("kg_purge_abc124", "kg_purge_abc123")).toBe(false);
-    expect(verifyConstantTimeSecret(null, "kg_purge_abc123")).toBe(false);
-  });
-});

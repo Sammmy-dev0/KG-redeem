@@ -453,29 +453,3 @@ CREATE TABLE IF NOT EXISTS giveaway_winners (
   rerolled boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-
-CREATE TABLE IF NOT EXISTS discord_purge_settings (
-  id int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  cron_secret text NOT NULL,
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS discord_purge_rules (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  channel_id text NOT NULL,
-  channel_name text NOT NULL DEFAULT '',
-  mode text NOT NULL DEFAULT 'clone' CHECK (mode IN ('clone', 'bulk')),
-  interval_minutes int NOT NULL DEFAULT 60 CHECK (interval_minutes >= 5 AND interval_minutes <= 10080),
-  title text NOT NULL DEFAULT 'Automatic Purge',
-  description text NOT NULL DEFAULT 'Kami Games Keys cleans chatting channels every hour to maintain a clean environment.',
-  accent_color text NOT NULL DEFAULT '#E50914',
-  thumbnail_url text,
-  enabled boolean NOT NULL DEFAULT true,
-  last_purged_at timestamptz,
-  next_purge_at timestamptz,
-  last_deleted_count int NOT NULL DEFAULT 0,
-  last_error text,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS discord_purge_rules_due_idx ON discord_purge_rules (enabled, next_purge_at);
