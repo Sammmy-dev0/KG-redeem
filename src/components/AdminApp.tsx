@@ -17,6 +17,7 @@ import {
   Download,
   Megaphone,
   Ticket,
+  Flame,
   Gift,
   Palette,
   Sparkles,
@@ -35,6 +36,7 @@ import AdminPagination from "./AdminPagination";
 import AdminSecurityPanel from "./AdminSecurityPanel";
 import DiscordPosterPanel from "./DiscordPosterPanel";
 import DiscordTicketBotPanel from "./DiscordTicketBotPanel";
+import DiscordAutoPurgePanel from "./DiscordAutoPurgePanel";
 import GiveawaysAdminPanel from "./GiveawaysAdminPanel";
 import NfTokenGeneratorPanel from "./NfTokenGeneratorPanel";
 
@@ -1294,6 +1296,7 @@ const TABS = [
   { id: "alerts", label: "Alerts", icon: Bell },
   { id: "discord", label: "Discord Poster", icon: Megaphone },
   { id: "discord_tickets", label: "Discord Tickets", icon: Ticket },
+  { id: "discord_purge", label: "Auto Purge", icon: Flame },
   { id: "giveaways", label: "Giveaways", icon: Gift },
   { id: "nftoken", label: "NFToken Generator", icon: Tv },
   { id: "settings", label: "Settings", icon: Settings },
@@ -1523,6 +1526,9 @@ export default function AdminApp({
           )}
           {tab === "discord_tickets" && (
             <DiscordTicketBotPanel api={api} uploadImage={uploadImage} inp={inp} card={card} btn={btn} ghost={ghost} />
+          )}
+          {tab === "discord_purge" && (
+            <DiscordAutoPurgePanel api={api} uploadImage={uploadImage} inp={inp} card={card} btn={btn} ghost={ghost} />
           )}
           {tab === "giveaways" && (
             <GiveawaysAdminPanel api={api} uploadImage={uploadImage} inp={inp} card={card} ghost={ghost} />

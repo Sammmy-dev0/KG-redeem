@@ -100,6 +100,13 @@ import {
   SUPPORT_STATUSES,
 } from "@/lib/support";
 import { generateNfTokenFromRaw } from "@/lib/nftoken";
+import {
+  ensureDiscordPurgeSchema,
+  executeChannelPurge,
+  getOrCreatePurgeCronSecret,
+  rotatePurgeCronSecret,
+  type DiscordPurgeRule,
+} from "@/lib/discordPurge";
 
 const J = (d: unknown, status = 200) => NextResponse.json(d, { status });
 const uuid = z.string().uuid();
@@ -2186,6 +2193,160 @@ async function route(method: string, path: string, req: Request, body: Record<st
       const { id } = z.object({ id: uuid }).parse(body);
       await pool.query(`DELETE FROM discord_post_logs WHERE id = $1`, [id]);
       return J({ ok: true });
+    }
+
+    case "GET discord/purge": {
+      await ensureDiscordPurgeSchema();
+      const [cfg, cronSecret, { rows: rules }] = await Promise.all([
+        getDiscordTicketConfig(),
+        getOrCreatePurgeCronSecret(),
+        pool.query<DiscordPurgeRule>(`SELECT * FROM discord_purge_rules ORDER BY created_at DESC`),
+      ]);
+
+      let guildChannels: Array<{ id: string; name: string; type: number }> = [];
+      if (cfg.resolvedBotToken && cfg.guild_id) {
+        try {
+          const all = await discordRest<Array<{ id: string; name: string; type: number; position?: number }>>(
+            cfg.resolvedBotToken,
+            `/guilds/${cfg.guild_id}/channels`
+          );
+          guildChannels = all
+            .filter((c) => c.type === 0 || c.type === 5)
+            .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+            .map((c) => ({ id: c.id, name: c.name, type: c.type }));
+        } catch {
+          guildChannels = [];
+        }
+      }
+
+      return J({
+        rules,
+        cronSecret,
+        baseOrigin: getRequestOrigin(req),
+        botConnected: Boolean(cfg.resolvedBotToken && cfg.guild_id),
+        guildChannels,
+      });
+    }
+
+    case "POST discord/purge/save": {
+      await ensureDiscordPurgeSchema();
+      const d = z
+        .object({
+          id: uuid.optional(),
+          channel_id: z.string().regex(/^\d{15,24}$/, "Enter a valid Discord Channel ID"),
+          channel_name: z.string().max(100).default(""),
+          mode: z.enum(["clone", "bulk"]).default("clone"),
+          interval_minutes: z.coerce.number().int().min(5).max(10080).default(60),
+          title: z.string().min(1).max(200).default("Automatic Purge"),
+          description: z
+            .string()
+            .max(1500)
+            .default("Kami Games Keys cleans chatting channels every hour to maintain a clean environment."),
+          accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#E50914"),
+          thumbnail_url: z.string().max(600).nullish(),
+          enabled: z.boolean().default(true),
+        })
+        .parse(body);
+
+      const cleanChannelName = d.channel_name.trim()
+        ? d.channel_name.trim().startsWith("#")
+          ? d.channel_name.trim()
+          : `#${d.channel_name.trim()}`
+        : "";
+      const thumb = d.thumbnail_url?.trim() || null;
+
+      if (d.id) {
+        await pool.query(
+          `UPDATE discord_purge_rules
+              SET channel_id = $2,
+                  channel_name = $3,
+                  mode = $4,
+                  interval_minutes = $5,
+                  title = $6,
+                  description = $7,
+                  accent_color = $8,
+                  thumbnail_url = $9,
+                  enabled = $10,
+                  next_purge_at = COALESCE(next_purge_at, now() + make_interval(mins => $5)),
+                  updated_at = now()
+            WHERE id = $1`,
+          [
+            d.id,
+            d.channel_id,
+            cleanChannelName,
+            d.mode,
+            d.interval_minutes,
+            d.title.trim(),
+            d.description.trim(),
+            d.accent_color,
+            thumb,
+            d.enabled,
+          ]
+        );
+        return J({ ok: true, id: d.id });
+      }
+
+      const {
+        rows: [inserted],
+      } = await pool.query<{ id: string }>(
+        `INSERT INTO discord_purge_rules (
+           channel_id, channel_name, mode, interval_minutes, title, description,
+           accent_color, thumbnail_url, enabled, next_purge_at
+         )
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, now() + make_interval(mins => $4))
+         RETURNING id`,
+        [
+          d.channel_id,
+          cleanChannelName,
+          d.mode,
+          d.interval_minutes,
+          d.title.trim(),
+          d.description.trim(),
+          d.accent_color,
+          thumb,
+          d.enabled,
+        ]
+      );
+      return J({ ok: true, id: inserted.id }, 201);
+    }
+
+    case "POST discord/purge/toggle": {
+      await ensureDiscordPurgeSchema();
+      const d = z.object({ id: uuid, enabled: z.boolean() }).parse(body);
+      await pool.query(
+        `UPDATE discord_purge_rules
+            SET enabled = $2,
+                next_purge_at = CASE WHEN $2 THEN now() + make_interval(mins => interval_minutes) ELSE next_purge_at END,
+                updated_at = now()
+          WHERE id = $1`,
+        [d.id, d.enabled]
+      );
+      return J({ ok: true });
+    }
+
+    case "POST discord/purge/run": {
+      await ensureDiscordPurgeSchema();
+      const d = z.object({ id: uuid }).parse(body);
+      const { rows } = await pool.query<DiscordPurgeRule>(
+        `SELECT * FROM discord_purge_rules WHERE id = $1 LIMIT 1`,
+        [d.id]
+      );
+      if (!rows[0]) return J({ error: "Purge rule not found" }, 404);
+      const res = await executeChannelPurge(rows[0], { baseOrigin: getRequestOrigin(req) });
+      if (!res.ok) return J({ error: res.error || "Purge failed", result: res }, 400);
+      return J({ ok: true, result: res });
+    }
+
+    case "POST discord/purge/delete": {
+      await ensureDiscordPurgeSchema();
+      const d = z.object({ id: uuid }).parse(body);
+      await pool.query(`DELETE FROM discord_purge_rules WHERE id = $1`, [d.id]);
+      return J({ ok: true });
+    }
+
+    case "POST discord/purge/rotate-secret": {
+      const cronSecret = await rotatePurgeCronSecret();
+      return J({ ok: true, cronSecret });
     }
 
     case "GET discord-tickets": {
